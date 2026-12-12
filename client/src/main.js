@@ -13,6 +13,13 @@ import { buildWorld, CharacterRig, Effects } from './world.js';
 import { HUD } from './hud.js';
 import { UI, DEFAULT_SETTINGS, DEFAULT_KEYBINDS } from './ui.js';
 import { DevTools } from './devtools.js';
+import { InputManager } from './input.js';
+import { TouchControls } from './touch.js';
+import { Lifecycle } from './lifecycle.js';
+import { BootSequence } from './boot.js';
+import { UpdateChecker } from './updates.js';
+import { capabilities, applyPlatformClasses, detectInputScheme, isMobilePlatform } from './platform.js';
+import { PRESETS, PRESET_ORDER, resolvePreset, DynamicResolution, recommendPreset } from './graphics.js';
 import { getWeapon } from '../../shared/weapons.js';
 import { getMap } from '../../shared/maps.js';
 import { raycastWorld } from '../../shared/physics.js';
@@ -25,10 +32,21 @@ const keybinds = { ...DEFAULT_KEYBINDS, ...JSON.parse(localStorage.getItem('frag
 const net = new Net();
 const audio = new AudioEngine();
 const canvas = document.getElementById('game-canvas');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+const caps = capabilities();
+applyPlatformClasses(caps);
+
+// antialiasing is decided by the graphics preset (mobile GPUs dislike MSAA)
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: !isMobilePlatform(caps.platform), powerPreference: 'high-performance' });
+} catch (err) {
+  document.body.innerHTML = '<div class="fatal"><h1>FRAGLINE</h1><p>This device could not create a WebGL context, so the game cannot render. Try updating your graphics drivers or enabling hardware acceleration.</p></div>';
+  throw err;
+}
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const dynRes = new DynamicResolution({});
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(settings.fov, 16 / 9, 0.05, 400);
 
@@ -50,7 +68,7 @@ const G = {
   yourId: null, team: null, mode: null, ffa: false,
   slots: {}, activeSlot: 'primary',
   firing: false, lastShot: 0, reloading: false,
-  alive: true, locked: false,
+  alive: true, locked: false, paused: false,
   snapshots: [], lastSnapshot: null,
   matchEndData: null,
   inputTimer: 0,
@@ -62,27 +80,144 @@ function resize() {
   camera.updateProjectionMatrix();
 }
 
-// ---------------- graphics quality ----------------
-const QUALITY = {
-  low:    { pixelRatio: 0.75, shadows: false, particles: 0.5, shadowSize: 512 },
-  medium: { pixelRatio: 1,    shadows: true,  particles: 0.8, shadowSize: 1024 },
-  high:   { pixelRatio: 2,    shadows: true,  particles: 1,   shadowSize: 2048 },
-};
+// ---------------- graphics quality (5 presets + auto + dynamic res) ----------------
+let activePreset = null;
+
 function applyGraphics() {
-  const q = QUALITY[settings.quality] || QUALITY.high;
-  const pr = Math.min(devicePixelRatio, q.pixelRatio) * (settings.renderScale || 1);
-  renderer.setPixelRatio(Math.max(0.5, pr));
-  renderer.shadowMap.enabled = settings.shadows !== false && q.shadows;
-  renderer.shadowMap.type = settings.quality === 'low' ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
+  const { key, preset, auto } = resolvePreset(settings, caps);
+  activePreset = { key, preset, auto };
+  const battery = settings.battery === true;
+  const pr = Math.min(devicePixelRatio, preset.pixelRatio) * (settings.renderScale || 1);
+  renderer.setPixelRatio(Math.max(0.45, pr));
+  renderer.shadowMap.enabled = settings.shadows !== false && preset.shadows && !battery;
+  renderer.shadowMap.type = (key === 'verylow' || key === 'low' || battery)
+    ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
   renderer.shadowMap.needsUpdate = true;
+  dynRes.configure({
+    targetFps: battery ? 30 : preset.targetFps,
+    minScale: 0.55,
+    maxScale: 1,
+    enabled: settings.dynamicRes !== false && preset.dynamicScale && !battery,
+  });
+  dynRes.scale = 1;
+  dynRes.apply(renderer);
   resize();
-  document.getElementById('fps-counter').classList.toggle('hidden', !settings.showFps);
-  if (G.effects) G.effects.setQuality(settings.particles === false ? 0 : q.particles);
+  const fpsEl = document.getElementById('fps-counter');
+  if (fpsEl) fpsEl.classList.toggle('hidden', !settings.showFps);
+  if (G.effects) G.effects.setQuality(settings.particles === false || battery ? 0 : preset.particles);
+  document.documentElement.dataset.quality = auto ? `auto:${key}` : key;
+  ui?.showDetectedHardware?.(caps);
 }
+
 addEventListener('resize', resize);
 resize();
-applyGraphics();
 addEventListener('fragline-settings', () => applyGraphics());
+
+// ---------------- input (keyboard, mouse, touch, gamepad) ----------------
+const PLATFORM_LOCKED = window.fraglineNative?.lockScheme || null;   // desktop shell can pin a scheme
+const input = new InputManager({
+  keybinds, settings, canvas,
+  onAction: (action, down) => handleAction(action, down),
+  onLook: (dx, dy) => {
+    if (G.state !== 'playing' || !G.alive || G.paused) return;
+    if (!G.player) return;
+    G.player.look(dx, dy);
+  },
+  onSchemeChange: () => {
+    const scheme = effectiveScheme();
+    document.documentElement.dataset.scheme = scheme;
+    syncTouchVisibility(scheme);
+  },
+});
+
+const touch = new TouchControls({
+  input, settings,
+  onAction: (action, down) => handleAction(action, down),
+});
+
+// Any settings change (from the main menu, the pause menu or a synced profile)
+// can switch the control scheme or toggle touch controls: re-apply both.
+window.addEventListener('fragline-settings', () => {
+  syncTouchVisibility();
+  if (G.player) input.applyTo(G.player);
+});
+
+// The settings panel can pin a scheme ("Touch", "Mouse + keyboard",
+// "Controller"); otherwise the live scheme from InputManager wins.
+function effectiveScheme() {
+  const forced = settings.scheme;
+  if (forced === 'touch' || forced === 'gamepad' || forced === 'kbm') return forced;
+  return input.scheme;
+}
+
+function syncTouchVisibility(scheme = effectiveScheme()) {
+  const wanted = settings.touchControls === 'on' ? true
+    : settings.touchControls === 'off' ? false
+    : scheme === 'touch';
+  if (wanted !== touch.enabled) touch.setEnabled(wanted);
+  notifyScene();
+}
+
+function notifyScene() {
+  // scene offset so the ELEMENT_FIRE buttons never cover the weapon model
+  const el = document.getElementById('hud');
+  if (el) el.dataset.touch = touch.enabled ? '1' : '0';
+}
+
+function handleAction(action, down) {
+  if (G.state !== 'playing' || !G.alive || G.paused) return;
+  if (!down) return;
+  switch (action) {
+    case 'reload': startReload(); break;
+    case 'inspect': G.animator?.play('inspect'); break;
+    case 'slot1': switchSlot('primary'); break;
+    case 'slot2': switchSlot('secondary'); break;
+    case 'slot3': switchSlot('melee'); break;
+    case 'swap': {
+      const order = ['primary', 'secondary', 'melee'];
+      const next = order[(order.indexOf(G.activeSlot) + 1) % order.length];
+      switchSlot(next);
+      break;
+    }
+    default: break;  // jump/crouch/sprint are held states, handled by the player
+  }
+}
+
+// ---------------- application lifecycle ----------------
+const lifecycle = new Lifecycle({
+  audio, net,
+  onPause: (reason) => {
+    G.paused = true;
+    input.releaseAll();
+    if (G.state === 'playing') {
+      document.exitPointerLock?.();
+      showPause(reason);
+    }
+  },
+  onResume: (reason) => {
+    if (G.state !== 'playing') { G.paused = false; return; }
+    // staying paused until the player taps Resume is safer mid-match on mobile
+    if (isMobilePlatform(caps.platform)) return;
+    G.paused = false;
+    hidePause();
+    syncTouchVisibility();
+  },
+  onOrientation: () => { resize(); },
+  onNetworkChange: (state) => {
+    if (state === 'offline') showConnBanner('You are offline — the match will pause until the network returns.');
+    if (state === 'online') hideConnBanner();
+  },
+});
+
+// ---------------- updates ----------------
+const updates = new UpdateChecker({
+  el: {
+    banner: document.getElementById('update-banner'),
+    text: document.getElementById('update-text'),
+    notes: document.getElementById('update-notes'),
+  },
+  getInMatch: () => G.state === 'playing',
+});
 
 // ---------------- match lifecycle ----------------
 function startMatchFlow() {
@@ -101,7 +236,7 @@ net.on('matchStart', (m) => {
   if (G.world) scene.remove(G.world.group);
   G.world = buildWorld(scene, G.map, settings);
   G.effects = new Effects(scene, settings);
-  G.effects.setQuality(settings.particles === false ? 0 : (QUALITY[settings.quality] || QUALITY.high).particles);
+  G.effects.setQuality(settings.particles === false || settings.battery ? 0 : (activePreset?.preset.particles ?? 1));
   // player
   G.player = new PlayerController(camera, settings, keybinds);
   G.player.reset(m.spawn, 0);
@@ -249,6 +384,7 @@ net.on('matchEnd', (m) => {
       `<tr${r.id === G.yourId ? ' style="color:var(--accent2);font-weight:700"' : ''}><td>${r.name}${r.isBot ? ' (bot)' : ''}</td><td>${r.kills}</td><td>${r.deaths}</td></tr>`).join('');
   ui.$('match-end').classList.remove('hidden');
   if (won) audio.victory(); else audio.defeat();
+  updates.refreshAfterMatch();   // deferred update prompt appears now, never mid-match
   net.send({ t: 'getProfile' });
 });
 ui.$('me-rematch').onclick = () => { net.send({ t: 'rematch' }); ui.$('match-end').classList.add('hidden'); };
@@ -256,6 +392,9 @@ ui.$('me-leave').onclick = () => leaveMatch();
 function leaveMatch() {
   net.send({ t: 'leaveMatch' });
   G.state = 'menu';
+  G.paused = false;
+  hidePause();
+  touch?.setEditing?.(false);
   ui.$('screen-game').classList.remove('active');
   ui.$('screen-app').classList.add('active');
   ui.$('match-end').classList.add('hidden');
@@ -264,45 +403,25 @@ function leaveMatch() {
 }
 net.on('leftMatch', () => {});
 
-// ---------------- pointer lock ----------------
-function showClickToPlay() { ui.$('click-to-play').classList.remove('hidden'); }
-ui.$('click-to-play').onclick = () => canvas.requestPointerLock();
+// ---------------- pointer lock (desktop only) ----------------
+function showClickToPlay() {
+  if (effectiveScheme() === 'touch') return;   // touch players do not need a mouse lock
+  ui.$('click-to-play').classList.remove('hidden');
+}
+ui.$('click-to-play').onclick = () => {
+  canvas.requestPointerLock?.();
+  audio.init();
+};
 document.addEventListener('pointerlockchange', () => {
   G.locked = document.pointerLockElement === canvas;
   if (G.state === 'playing') ui.$('click-to-play').classList.toggle('hidden', G.locked);
 });
-document.addEventListener('mousemove', (e) => {
-  if (!G.locked || G.state !== 'playing' || !G.alive) return;
-  G.player.look(e.movementX, e.movementY);
-});
-document.addEventListener('mousedown', (e) => {
-  if (!G.locked || G.state !== 'playing' || !G.alive) return;
-  if (e.button === 0) G.firing = true;
-  if (e.button === 2) G.player.adsHeld = true;
-});
-document.addEventListener('mouseup', (e) => {
-  if (e.button === 0) G.firing = false;
-  if (e.button === 2) G.player.adsHeld = false;
-});
-document.addEventListener('contextmenu', e => e.preventDefault());
 
-// ---------------- keyboard ----------------
-document.addEventListener('keydown', (e) => {
-  if (G.state !== 'playing') return;
-  G.player.keys.add(e.code);
-  if (!G.alive) return;
-  if (e.code === keybinds.reload) startReload();
-  if (e.code === keybinds.inspect) G.animator.play('inspect');
-  if (e.code === keybinds.slot1) switchSlot('primary');
-  if (e.code === keybinds.slot2) switchSlot('secondary');
-  if (e.code === keybinds.slot3) switchSlot('melee');
-});
-document.addEventListener('keyup', (e) => G.player.keys.delete(e.code));
+// keyboard/mouse/touch/gamepad all arrive through InputManager now.
 
 function switchSlot(slot) {
   if (slot === G.activeSlot || G.reloading) return;
   G.activeSlot = slot;
-  G.firing = false;
   G.animator.play('unequip');
   setTimeout(() => { if (G.state === 'playing') equipWeaponModel(slot); }, getWeapon(G.slots[slot].weapon).anim.unequip * 1000);
   net.send({ t: 'switch', slot });
@@ -320,7 +439,7 @@ function startReload() {
 
 // ---------------- combat (client prediction + server authority) ----------------
 function tryFire(dt) {
-  if (!G.firing || !G.alive || G.reloading) return;
+  if (!input.fire || !G.alive || G.reloading || G.paused) return;
   const s = G.slots[G.activeSlot];
   const weapon = getWeapon(s.weapon);
   const now = performance.now();
@@ -328,7 +447,7 @@ function tryFire(dt) {
   if (now - G.lastShot < interval) return;
   // can't fire while sprinting
   if (G.player.sprinting) return;
-  if (!weapon.melee && s.mag <= 0) { audio.dryFire(); G.firing = false; startReload(); return; }
+  if (!weapon.melee && s.mag <= 0) { audio.dryFire(); input.kbm.fire = false; input.touch.fire = false; startReload(); return; }
   G.lastShot = now;
   if (!weapon.melee) { s.mag--; updateHUDWeapon(); }
 
@@ -387,6 +506,9 @@ function loop() {
   }
   lastRenderT = now;
 
+  // dynamic resolution keeps frame pacing on weak hardware
+  if (G.state === 'playing' && !G.paused) dynRes.update(dt, renderer);
+
   // fps counter
   fpsAccum += dt; fpsFrames++;
   if (fpsAccum >= 0.5) {
@@ -396,10 +518,13 @@ function loop() {
     if (el && settings.showFps) el.textContent = `${fpsValue} FPS`;
   }
 
-  if (G.state === 'playing' && G.player) {
+  input.update(dt);
+
+  if (G.state === 'playing' && G.player && !G.paused) {
     const s = G.slots[G.activeSlot];
     const weapon = getWeapon(s.weapon);
     if (G.alive) {
+      input.applyTo(G.player);
       G.player.update(dt, G.map.boxes, weapon.moveSpeed);
       tryFire(dt);
       G.animator.update(dt, {
@@ -426,6 +551,9 @@ function loop() {
       extra: `room ${G.mode} • map ${G.map.id} • alive ${G.alive}`,
     });
     renderer.render(scene, camera);
+  } else if (G.state === 'playing' && G.paused) {
+    // paused mid-match: hold the last frame, no simulation, no menu previews
+    renderer.render(scene, camera);
   } else {
     // menu previews
     ui.renderPreview(dt);
@@ -440,5 +568,201 @@ loop();
 net.hooks.recv = () => devtools.countRecv();
 net.hooks.sent = () => devtools.countSent();
 
+
+// ============================================================
+// Application shell: boot sequence, pause menu, banners, PWA
+// ============================================================
+
+function $(id) { return document.getElementById(id); }
+
+function showPause(reason) {
+  const el = $('pause-menu');
+  if (!el || G.state !== 'playing') return;
+  $('pause-reason').textContent = reason === 'hidden'
+    ? 'The game was paused when the app lost focus.'
+    : reason === 'audio' ? 'Paused by an audio interruption.'
+    : 'Paused.';
+  el.classList.remove('hidden');
+  syncPauseControls();
+}
+
+function hidePause() {
+  $('pause-menu')?.classList.add('hidden');
+}
+
+function resumeGame() {
+  hidePause();
+  G.paused = false;
+  touch.setEditing(false);
+  if (G.state === 'playing' && input.scheme !== 'touch') canvas.requestPointerLock?.();
+  audio.init();
+}
+
+function syncPauseControls() {
+  const s = settings;
+  const set = (id, v) => { const el = $(id); if (el) el.value = v; };
+  set('pause-sens', s.sens);
+  set('pause-fov', s.fov);
+  set('pause-quality', s.quality || 'auto');
+  set('pause-vol', s.volMaster);
+  const lbl = (id, txt) => { const el = $(id); if (el) el.textContent = txt; };
+  lbl('pause-sens-v', Number(s.sens).toFixed(2));
+  lbl('pause-fov-v', s.fov);
+  lbl('pause-vol-v', `${Math.round(s.volMaster * 100)}%`);
+  const fps = $('pause-fps'); if (fps) fps.checked = !!s.showFps;
+  const bat = $('pause-battery'); if (bat) bat.checked = !!s.battery;
+}
+
+const persistSettings = () => {
+  try { localStorage.setItem('fragline-settings', JSON.stringify(settings)); } catch {}
+  ui.applySettings();
+  applyGraphics();
+};
+
+function bindPause() {
+  $('pause-resume').onclick = () => resumeGame();
+  $('hud-pause').onclick = () => { if (G.state === 'playing') showPause('manual'); };
+  const onChange = () => persistSettings();
+  for (const id of ['pause-sens', 'pause-fov', 'pause-vol']) {
+    $(id).oninput = () => {
+      const key = id === 'pause-sens' ? 'sens' : id === 'pause-fov' ? 'fov' : 'volMaster';
+      settings[key] = parseFloat($(id).value);
+      syncPauseControls();
+      onChange();
+    };
+  }
+  $('pause-quality').onchange = () => { settings.quality = $('pause-quality').value; onChange(); };
+  $('pause-fps').onchange = () => { settings.showFps = $('pause-fps').checked; onChange(); };
+  $('pause-battery').onchange = () => {
+    settings.battery = $('pause-battery').checked;
+    if (settings.battery && settings.quality === 'auto') settings.quality = 'auto';
+    onChange();
+  };
+  $('pause-touch-layout').onclick = () => { touch.showEditor(); };
+  $('pause-touch-toggle').onclick = () => {
+    settings.touchControls = touch.enabled ? 'off' : 'on';
+    persistSettings();
+    syncTouchVisibility();
+    if (!touch.enabled) hidePause();
+  };
+  $('pause-leave').onclick = () => { hidePause(); G.paused = false; leaveMatch(); };
+}
+
+// ---------- connection banners ----------
+function showConnBanner(text) {
+  const b = $('conn-banner');
+  if (!b) return;
+  $('conn-text').textContent = text;
+  b.classList.remove('hidden');
+}
+function hideConnBanner() { $('conn-banner')?.classList.add('hidden'); }
+
+net.on('disconnected', () => showConnBanner('Connection lost — reconnecting…'));
+net.on('reconnecting', (m) => showConnBanner(`Connection lost — retrying (${m.attempt}/${m.max})…`));
+net.on('reconnected', () => {
+  hideConnBanner();
+  // re-authenticate so the account stays attached to the new socket
+  const name = net.profile?.username;
+  if (name) net.send({ t: 'guest', username: name });
+  updates.check(true);
+});
+net.on('reconnectFailed', () => {
+  showConnBanner('Cannot reach the server.');
+  $('conn-retry').textContent = 'Retry now';
+});
+net.on('connectFailed', (e) => showConnBanner(`Cannot reach ${e?.url || 'the server'}`));
+$('conn-retry').onclick = () => { net.reconnectNow(); };
+
+// ---------- update banner ----------
+$('update-dismiss').onclick = () => updates.hide();
+$('update-reload').onclick = () => { updates.hide(); location.reload(); };
+
+// ---------- PWA install ----------
+let installPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  if (!localStorage.getItem('fragline-install-dismissed')) $('install-banner')?.classList.remove('hidden');
+});
+$('install-dismiss').onclick = () => {
+  $('install-banner')?.classList.add('hidden');
+  try { localStorage.setItem('fragline-install-dismissed', '1'); } catch {}
+};
+$('install-btn').onclick = async () => {
+  if (!installPrompt) return;
+  installPrompt.prompt();
+  try { await installPrompt.userChoice; } catch {}
+  installPrompt = null;
+  $('install-banner')?.classList.add('hidden');
+};
+window.addEventListener('appinstalled', () => {
+  $('install-banner')?.classList.add('hidden');
+  try { localStorage.setItem('fragline-install-dismissed', '1'); } catch {}
+});
+
+// ---------- boot sequence ----------
+const boot = new BootSequence({
+  net, settings,
+  el: {
+    screen: $('screen-boot'),
+    bar: $('boot-fill'),
+    label: $('boot-label'),
+    detail: $('boot-detail'),
+    pct: $('boot-pct'),
+    error: $('boot-error'),
+    retry: $('boot-retry'),
+    serverRow: $('boot-server-row'),
+    serverInput: $('boot-server'),
+  },
+  onReady: ({ caps: detected, graphics }) => {
+    bootCaps = detected;
+    ui.showDetectedHardware?.(detected);
+    $('screen-boot').classList.remove('active');
+    $('screen-login').classList.add('active');
+    applyGraphics();
+    syncTouchVisibility(detectInputScheme(detected));
+    updates.check(true);
+    // service worker: makes the installed app work offline and start fast
+    registerServiceWorker();
+  },
+  onFatal: (err) => console.warn('[fragline] startup failed:', err?.message),
+});
+
+let bootCaps = caps;
+
+$('boot-retry').onclick = () => {
+  net.close();
+  boot.retry();
+};
+$('boot-server-apply').onclick = () => {
+  const value = $('boot-server').value.trim();
+  if (!value) return;
+  net.setServer(value);
+  net.close();
+  boot.retry();
+};
+
+function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  if (location.protocol === 'file:') return;
+  // Native shells (Android/iOS) bundle the client inside the app, so a service
+  // worker would only risk serving stale assets after an app update.
+  if (window.fraglineConfig && window.fraglineConfig.native) return;
+  navigator.serviceWorker.register('/sw.js').catch((err) => {
+    console.warn('[fragline] service worker unavailable:', err.message);
+  });
+}
+
+// ---- settings events from the UI ----
+addEventListener('fragline-settings', () => {
+  applyGraphics();
+  syncTouchVisibility();
+  hud.buildCrosshair();
+});
+addEventListener('fragline-touch-layout', () => touch.showEditor());
+addEventListener('fragline-touch-reset', () => touch.resetLayout());
+
 // ---------------- boot ----------------
-net.connect();
+bindPause();
+boot.run();
+

@@ -1,6 +1,6 @@
 {
   "name": "fragline",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "FRAGLINE \u2014 browser-based competitive FPS with an authoritative Node server",
   "main": "index.js",
   "scripts": {
@@ -9,7 +9,16 @@
     "dev:vote": "FRAGLINE_VOTE_MS=1500 node server/index.js",
     "test": "node test/run-all.mjs",
     "test:unit": "node test/static.mjs && node test/physics.mjs && node test/maps.mjs && node test/client-ui.mjs",
-    "test:net": "node test/e2e.mjs && node test/voting.mjs && node test/private.mjs && node test/loadouts.mjs && node test/progression.mjs && node test/matchflow.mjs && node test/bots.mjs && node test/security.mjs"
+    "test:net": "node test/e2e.mjs && node test/voting.mjs && node test/private.mjs && node test/loadouts.mjs && node test/progression.mjs && node test/matchflow.mjs && node test/bots.mjs && node test/security.mjs",
+    "package": "node scripts/build-all.mjs",
+    "package:icons": "node desktop/scripts/make-icons.mjs",
+    "package:linux": "node scripts/build-linux.mjs",
+    "package:windows": "node scripts/build-windows.mjs",
+    "package:macos": "node scripts/build-macos.mjs",
+    "package:mobile": "node scripts/build-mobile.mjs",
+    "launch": "node desktop/launcher.mjs",
+    "test:platform": "node test/platform.mjs",
+    "test:package": "node test/package.mjs"
   },
   "repository": {
     "type": "git",

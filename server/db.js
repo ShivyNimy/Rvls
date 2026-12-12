@@ -5,11 +5,14 @@
 // ============================================================
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { scryptSync, randomBytes, randomUUID } from 'node:crypto';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const DB_PATH = `${__dirname}/data/db.json`;
+// FRAGLINE_DATA_DIR lets packaged installs keep player data outside the
+// (read-only, root-owned) application directory. Defaults to server/data.
+export const DATA_DIR = process.env.FRAGLINE_DATA_DIR || join(__dirname, 'data');
+const DB_PATH = join(DATA_DIR, 'db.json');
 
 let db = { users: {}, byName: {} };
 let saveTimer = null;

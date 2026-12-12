@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Keep local settings and the last-used account name across reinstalls and
+     device transfers. Account, progression and inventory are server-side. -->
+<full-backup-content>
+    <include domain="sharedpref" path="." />
+    <include domain="database" path="." />
+    <include domain="file" path="." />
+    <exclude domain="cache" path="." />
+</full-backup-content>

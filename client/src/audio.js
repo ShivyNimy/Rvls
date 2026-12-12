@@ -21,6 +21,13 @@ export class AudioEngine {
     this.music = this.ctx.createGain(); this.music.gain.value = this.vol.music; this.music.connect(this.master);
     this.ui = this.ctx.createGain(); this.ui.gain.value = this.vol.ui; this.ui.connect(this.master);
   }
+  suspend() {
+    try { this.ctx?.suspend?.(); } catch { /* already closed */ }
+    if (this.musicTimer) { clearInterval(this.musicTimer); this.musicTimer = null; }
+  }
+  resume() {
+    try { this.ctx?.resume?.(); } catch { /* ignore */ }
+  }
   setVolumes(v) {
     Object.assign(this.vol, v);
     if (!this.ctx) return;

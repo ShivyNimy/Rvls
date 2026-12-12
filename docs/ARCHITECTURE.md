@@ -70,6 +70,49 @@ Browser client (Three.js)                      Node server (ws)
   animation state, player state). Only enabled when the server marks the
   account as a developer.
 
+### Platform layer (client)
+
+These modules are what turn the client into an installable app. They wrap the
+game rather than being imported by it, except for `input.js`.
+
+- **platform.js** — platform/shell/form-factor/hardware-tier detection, safe
+  insets, input-scheme choice, `html[data-*]` hooks for CSS.
+- **graphics.js** — five quality presets, `recommendPreset`/`resolvePreset`,
+  `DynamicResolution` (render-scale governor), battery-mode caps.
+- **input.js** — one manager merging keyboard/mouse, gamepad and touch into a
+  single `move`/`fire`/`look` state, with per-source timestamps so the active
+  scheme can change mid-session. `applyTo(player)` writes `analogMove`,
+  `virtual.*` and `adsHeld`.
+- **touch.js** — virtual stick, look-drag surface, action buttons and the
+  drag/resize layout editor; layout persists as fractions of the viewport.
+- **boot.js** — weighted startup steps (display → graphics → data → audio →
+  network → account → ready) driving one progress bar, with a connect timeout,
+  retry and an editable server address.
+- **net.js** — WebSocket transport, server-URL resolution
+  (injected config → `?server=` → saved → same origin), reconnect with
+  exponential backoff, and a `state` machine (`idle|connecting|open|
+  reconnecting|failed|closed`).
+- **lifecycle.js** — suspend/resume from visibility, blur, pagehide, network
+  and audio-session events, plus native events forwarded by the mobile shells.
+- **updates.js** — `/api/version` polling (30 min cache), version comparison,
+  banner deferred while a match is live.
+
+`main.js` composes all of it: it owns the renderer, the loop, the pause menu
+and the banners, and it is the only place that talks to the DOM shell.
+
+### Shells
+
+- **desktop/launcher.mjs** — starts the server in-process, resolves the player
+  data directory, opens a Chromium app window at `/launch`, holds a
+  health-verified single-instance lock, and shuts the server down when the
+  window closes.
+- **desktop/web/launcher.{html,css,js}** — the pre-game screen: live server
+  status, account name, server address, release notes, hardware compatibility
+  report, cache repair and settings reset.
+- **mobile/** — Capacitor projects (Android + iOS) that bundle `client/` as
+  their web assets; `scripts/build-mobile.mjs` assembles the bundle and injects
+  `window.fraglineConfig` (native flag + saved server address).
+
 ## Server subsystems
 
 - **Room** — owns players, score, timer, spawn rotation, enemies-of logic.

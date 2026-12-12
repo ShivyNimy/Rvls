@@ -1,17 +1,35 @@
 # FRAGLINE
 
-A competitive, browser-based first-person shooter with an authoritative Node.js
-server. Original branding, original maps, original weapon models and fully
-synthesised audio — no third-party game assets, no copied code.
+A competitive first-person shooter with an authoritative Node.js server, shipped
+as **one installable app** for desktop, phones and tablets — not a website.
+Original branding, original maps, original weapon models and fully synthesised
+audio; no third-party game assets, no copied code.
 
 ```
 npm install
-npm start            # http://localhost:3000
-npm test             # 12 automated suites (client + server)
+npm start            # http://localhost:3000  (server + client)
+npm run package      # build every artifact this machine can produce -> dist/
+npm test             # 14 automated suites, 448 checks
 ```
 
-Requires Node 18+. The server hosts the client and the WebSocket match service
-on the same port, so there is nothing else to configure.
+Requires Node 20+. The server hosts the client and the WebSocket match service
+on the same port. One project, one codebase; the platform layer (launcher,
+window, PWA, mobile shells) wraps the same client — see
+[`docs/PLATFORM_SUPPORT.md`](docs/PLATFORM_SUPPORT.md).
+
+## Install it
+
+| You have | Use |
+| --- | --- |
+| Ubuntu / Debian / Mint | `dist/FRAGLINE-1.1.0-linux-x64.deb` → `apt install ./…` then run `fragline` |
+| Any Linux | portable `.tar.gz` / `.zip` → `./bin/fragline` |
+| Windows 10/11 | `.zip` → right-click `install.ps1` → Run with PowerShell |
+| macOS 11+ | `FRAGLINE.app` from the `.zip` (unsigned — see the docs) |
+| Android / iPhone / iPad | open the server URL → *Install app* / *Add to Home Screen* |
+
+Details, including Steam Deck and Chromebook, are in
+[`docs/INSTALL.md`](docs/INSTALL.md); building is in
+[`docs/BUILD.md`](docs/BUILD.md).
 
 ## What it is
 
@@ -35,6 +53,18 @@ on the same port, so there is nothing else to configure.
 - **Full settings** — sensitivity, ADS sensitivity, FOV, invert Y, crosshair
   colour/size/gap, HUD scale and toggles, quality presets, render scale, frame
   cap, fullscreen, four independent audio buses, rebindable keys.
+- **One app, many devices** — a native launcher (server bootstrap + chrome-free
+  app window), an installable PWA with offline app shell, and Capacitor shells
+  for Android/iOS that wrap the identical client.
+- **Universal input** — keyboard/mouse, controller and touch are merged in one
+  manager with per-source state; the scheme is auto-detected and can be pinned.
+  Touch controls are repositionable and resizable from an in-game editor.
+- **Adaptive graphics** — five presets (Very Low → Ultra), hardware tier
+  detection, dynamic resolution tied to a target frame rate, a battery mode,
+  and a frame-rate cap.
+- **Lifecycle-aware** — suspend/resume on minimise, background and rotation,
+  audio-interruption handling, automatic reconnect with backoff, and a startup
+  sequence with weighted progress, a connect timeout and a retry path.
 
 ## Architecture in one line
 
@@ -47,21 +77,38 @@ authority table, message flow and extension guides.
 Every feature is tracked in [`docs/FEATURE_STATUS.md`](docs/FEATURE_STATUS.md)
 with one of NOT STARTED / IN DEVELOPMENT / IMPLEMENTED / TESTING / VERIFIED.
 
-Automated coverage is real: 12 suites cover collision, raycasts, the animation
-state machine, map validation, DOM/UI wiring in jsdom, auth, matchmaking, map
-voting, private matches, loadouts, progression rewards, a full match to its
-victory condition, bot navigation on every map, and server-authority abuse
-(teleports, forged balances, malformed payloads, dev-tool access).
+Automated coverage is real: **14 suites / 448 checks** cover collision,
+raycasts, the animation state machine, map validation, DOM/UI wiring in jsdom,
+platform detection, graphics presets and dynamic resolution, merged input,
+touch layout persistence, auth, matchmaking, map voting, private matches,
+loadouts, progression rewards, a full match to its victory condition, bot
+navigation on every map, server-authority abuse (teleports, forged balances,
+malformed payloads, dev-tool access), and — end to end — the PWA manifest,
+icons, service worker, launcher wiring, Linux package contents, macOS bundle
+and Windows package.
 
-**Not yet verified:** on-screen feel. No browser was available in the build
-environment, so camera comfort, animation polish and audio mix still need a
-real play session. Those items are marked TESTING, not VERIFIED.
+**Verified in this environment:** the Linux `.deb` and portable archives build
+*and run* — the packaged server serves the whole game, accepts logins and
+persists accounts. The launcher starts, stops cleanly, and attaches to an
+already-running instance. See [`docs/TESTING_REPORT.md`](docs/TESTING_REPORT.md).
+
+**Not verified:** on-screen feel, and execution on Windows, macOS, Android and
+iOS. No GPU or browser exists here, and those platforms' toolchains are absent,
+so camera comfort, animation polish and audio mix still need a real play
+session, and the non-Linux packages have never been executed. Those items are
+marked TESTING, not VERIFIED. Known gaps are listed in
+[`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md).
 
 ## Controls (default)
 
 `WASD` move · `Shift` sprint · `Space` jump · `C` crouch/slide · `LMB` fire ·
 `RMB` aim · `R` reload · `F` inspect · `1/2/3` primary/secondary/melee ·
 `Esc` release mouse · `F3` diagnostics (developer accounts only).
+
+Controller: left stick move, right stick look, RT fire, LT aim, A jump,
+B crouch, L3 sprint, X reload, Y swap. Touch: left stick, right-half drag to
+look, on-screen fire/aim/jump/crouch/sprint/reload/swap — all movable and
+resizable from the pause menu (*Edit touch layout*).
 
 ## Developer access
 

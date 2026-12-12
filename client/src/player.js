@@ -27,6 +27,11 @@ export class PlayerController {
     this.bobEnabled = true;
     this.recoilPitch = 0;
     this.keys = new Set();
+    // analog move vector (touch stick / gamepad), camera-relative, z=forward.
+    // null means "no analog device is pushing" so keyboard stays the source.
+    this.analogMove = null;
+    // held virtual buttons from touch/gamepad (OR-ed with keybinds)
+    this.virtual = { jump: false, crouch: false, sprint: false };
     this.mouseDX = 0; this.mouseDY = 0;
     this.fov = settings.fov;
     this.state = 'idle';
@@ -55,11 +60,17 @@ export class PlayerController {
   }
 
   update(dt, boxes, weaponSpeedMult = 1) {
-    const k = this.keybinds;
-    const fwd = this.bind('forward') ? 1 : 0, back = this.bind('back') ? 1 : 0;
-    const left = this.bind('left') ? 1 : 0, right = this.bind('right') ? 1 : 0;
-    const wantSprint = this.bind('sprint') && fwd && !this.adsHeld && !this.crouching;
-    const wantCrouch = this.bind('crouch');
+    // --- merged movement axes (keyboard is digital, touch/gamepad analog) ---
+    let fz = (this.bind('forward') ? 1 : 0) - (this.bind('back') ? 1 : 0);
+    let rx = (this.bind('right') ? 1 : 0) - (this.bind('left') ? 1 : 0);
+    if (this.analogMove) {
+      fz += this.analogMove.z;
+      rx += this.analogMove.x;
+    }
+    fz = clamp(fz, -1, 1); rx = clamp(rx, -1, 1);
+    const fwd = fz > 0.15;
+    const wantSprint = (this.bind('sprint') || this.virtual.sprint) && fwd && !this.adsHeld && !this.crouching;
+    const wantCrouch = this.bind('crouch') || this.virtual.crouch;
 
     // --- slide trigger: crouch while sprinting ---
     if (wantCrouch && this.sprinting && this.grounded && !this.sliding) {
@@ -84,8 +95,8 @@ export class PlayerController {
 
     // --- wish direction (camera-relative) ---
     const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
-    let wx = (-sin) * (fwd - back) + cos * (right - left);
-    let wz = (-cos) * (fwd - back) - sin * (right - left);
+    let wx = (-sin) * fz + cos * rx;
+    let wz = (-cos) * fz - sin * rx;
     const wl = Math.hypot(wx, wz);
     if (wl > 0) { wx /= wl; wz /= wl; }
 
@@ -102,7 +113,7 @@ export class PlayerController {
     }
 
     // --- jump ---
-    if (this.bind('jump') && this.grounded && !this.crouching) {
+    if ((this.bind('jump') || this.virtual.jump) && this.grounded && !this.crouching) {
       this.vel.y = PLAYER.jumpVel;
       this.grounded = false;
       if (this.onJump) this.onJump();

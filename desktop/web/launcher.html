@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en" data-scheme="desktop">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0e14">
+<title>FRAGLINE — Launcher</title>
+<link rel="icon" href="/icons/favicon-32.png" sizes="32x32">
+<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/desktop/launcher.css">
+</head>
+<body>
+<div class="launcher">
+  <aside class="brand">
+    <div class="brand-mark">
+      <img src="/icons/icon-192.png" alt="" width="96" height="96" draggable="false">
+    </div>
+    <div class="brand-text">
+      <h1>FRAGLINE</h1>
+      <p class="tagline">Competitive arena FPS</p>
+    </div>
+    <dl class="meta">
+      <div><dt>Version</dt><dd id="l-version">—</dd></div>
+      <div><dt>Protocol</dt><dd id="l-protocol">—</dd></div>
+      <div><dt>Channel</dt><dd id="l-channel">stable</dd></div>
+      <div><dt>Display</dt><dd id="l-display">—</dd></div>
+    </dl>
+    <div class="brand-foot">
+      <span id="l-build">build —</span>
+    </div>
+  </aside>
+
+  <main class="panels">
+    <section class="card card-play">
+      <h2>Play</h2>
+      <label class="field">
+        <span>Operator name</span>
+        <input id="l-user" type="text" autocomplete="username" spellcheck="false"
+               maxlength="16" placeholder="name (3–16 chars)">
+      </label>
+      <label class="field">
+        <span>Server</span>
+        <input id="l-server" type="text" spellcheck="false"
+               placeholder="ws://host:port  (blank = this machine)">
+      </label>
+      <div class="row">
+        <button id="l-play" class="primary" type="button" disabled>Launch game</button>
+        <button id="l-install" class="ghost" type="button" hidden>Install app</button>
+      </div>
+      <p id="l-play-hint" class="hint">Checking server…</p>
+    </section>
+
+    <section class="card">
+      <h2>Status <span id="l-health-dot" class="dot" aria-hidden="true"></span></h2>
+      <ul class="stats" id="l-stats">
+        <li><span>Server</span><strong id="l-health">checking</strong></li>
+        <li><span>Uptime</span><strong id="l-uptime">—</strong></li>
+        <li><span>Rooms</span><strong id="l-rooms">—</strong></li>
+        <li><span>Clients</span><strong id="l-clients">—</strong></li>
+        <li><span>Maps</span><strong id="l-maps">—</strong></li>
+        <li><span>Modes</span><strong id="l-modes">—</strong></li>
+      </ul>
+      <p class="hint" id="l-notes-title">Release notes</p>
+      <ul class="notes" id="l-notes"></ul>
+    </section>
+
+    <section class="card">
+      <h2>Compatibility</h2>
+      <ul class="stats" id="l-diag">
+        <li><span>Platform</span><strong id="d-platform">—</strong></li>
+        <li><span>Rendering</span><strong id="d-webgl">—</strong></li>
+        <li><span>CPU threads</span><strong id="d-cores">—</strong></li>
+        <li><span>Memory</span><strong id="d-mem">—</strong></li>
+        <li><span>Viewport</span><strong id="d-size">—</strong></li>
+        <li><span>Input</span><strong id="d-input">—</strong></li>
+        <li><span>Touch points</span><strong id="d-touch">—</strong></li>
+        <li><span>Service worker</span><strong id="d-sw">—</strong></li>
+      </ul>
+      <p class="hint" id="l-compat-note"></p>
+    </section>
+
+    <section class="card card-wide">
+      <h2>Maintenance</h2>
+      <div class="row wrap">
+        <button id="l-recheck" class="ghost" type="button">Check for updates</button>
+        <button id="l-clear-cache" class="ghost" type="button">Clear cached files</button>
+        <button id="l-clear-settings" class="ghost" type="button">Reset settings</button>
+        <button id="l-full" class="ghost" type="button">Toggle fullscreen</button>
+      </div>
+      <p class="hint" id="l-maintenance-msg">Maintenance actions never delete your account or progress — those live on the server.</p>
+    </section>
+  </main>
+</div>
+<script type="module" src="/desktop/launcher.js"></script>
+</body>
+</html>

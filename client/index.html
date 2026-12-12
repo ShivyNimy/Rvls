@@ -2,8 +2,18 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0e14">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="FRAGLINE">
+<meta name="application-name" content="FRAGLINE">
+<meta name="description" content="FRAGLINE — competitive arena FPS. One account, one network, every device.">
 <title>FRAGLINE — Competitive FPS</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon-192.png" sizes="192x192">
+<link rel="apple-touch-icon" href="/icons/icon-192.png">
 <link rel="stylesheet" href="/css/style.css">
 <script type="importmap">
 { "imports": { "three": "/vendor/three.module.js", "shared/": "/shared/" } }
@@ -12,8 +22,32 @@
 <body>
 <div id="app">
 
+  <!-- ============ BOOT ============ -->
+  <section id="screen-boot" class="screen active">
+    <div class="boot-wrap">
+      <div class="logo">FRAG<span>LINE</span></div>
+      <div class="tagline">Competitive arena FPS</div>
+      <div class="boot-bar"><div id="boot-fill"></div></div>
+      <div id="boot-label" class="boot-label">Starting…</div>
+      <div id="boot-detail" class="boot-detail"></div>
+      <div id="boot-pct" class="boot-pct">0%</div>
+      <div id="boot-error" class="boot-error hidden">
+        <h3 data-role="title">Startup problem</h3>
+        <p data-role="message"></p>
+        <div id="boot-server-row" class="row hidden">
+          <input id="boot-server" class="field inline" placeholder="Server address (host:port)">
+          <button id="boot-server-apply" class="btn small">Use this server</button>
+        </div>
+        <div class="row">
+          <button id="boot-retry" class="btn primary">Retry</button>
+        </div>
+        <p class="muted small">The desktop and mobile builds connect to the same server as the browser build.</p>
+      </div>
+    </div>
+  </section>
+
   <!-- ============ LOGIN ============ -->
-  <section id="screen-login" class="screen active">
+  <section id="screen-login" class="screen">
     <div class="login-wrap">
       <div class="logo">FRAG<span>LINE</span></div>
       <div class="tagline">Competitive arena FPS</div>
@@ -48,6 +82,23 @@
         <button data-nav="leaderboard" class="navbtn">Ranks</button>
         <button data-nav="settings" class="navbtn">Settings</button>
       </nav>
+      <div id="app-banners">
+        <div id="conn-banner" class="app-banner hidden">
+          <span id="conn-text">Connection lost — reconnecting…</span>
+          <button id="conn-retry" class="btn small">Retry now</button>
+        </div>
+        <div id="update-banner" class="app-banner update hidden">
+          <span id="update-text"></span>
+          <span id="update-notes" class="muted"></span>
+          <button id="update-reload" class="btn small primary">Update</button>
+          <button id="update-dismiss" class="btn small ghost">Later</button>
+        </div>
+        <div id="install-banner" class="app-banner hidden">
+          <span>Install FRAGLINE for a full-screen app experience.</span>
+          <button id="install-btn" class="btn small primary">Install</button>
+          <button id="install-dismiss" class="btn small ghost">Not now</button>
+        </div>
+      </div>
       <div id="topbar-user">
         <span id="tb-credits" class="pill">◈ 0</span>
         <span id="tb-level" class="pill">LV 1</span>
@@ -209,13 +260,18 @@
             <p class="muted">Click a binding, then press a key. Defaults shown.</p>
           </div>
           <div class="panel"><h3>Graphics</h3>
-            <label>Quality
+            <label>Graphics preset
               <select id="set-quality">
+                <option value="auto">Auto (detect)</option>
+                <option value="verylow">Very Low</option>
                 <option value="low">Low</option>
                 <option value="medium">Medium</option>
                 <option value="high">High</option>
+                <option value="ultra">Ultra</option>
               </select>
             </label>
+            <label>Dynamic resolution <input type="checkbox" id="set-dynamicres"></label>
+            <div id="set-detected" class="muted small"></div>
             <label>Render scale
               <select id="set-renderscale">
                 <option value="0.6">60%</option>
@@ -238,6 +294,40 @@
             <label>Show FPS <input type="checkbox" id="set-showfps"></label>
             <button id="set-fullscreen" class="btn small">Toggle Fullscreen</button>
             <p class="muted">Frame pacing follows your display refresh; the cap above limits render rate.</p>
+          </div>
+          <div class="panel"><h3>Device &amp; Accessibility</h3>
+            <label>Control scheme
+              <select id="set-scheme">
+                <option value="auto">Auto detect</option>
+                <option value="kbm">Keyboard &amp; mouse</option>
+                <option value="touch">Touch</option>
+                <option value="gamepad">Gamepad</option>
+              </select>
+            </label>
+            <label>Show touch controls <input type="checkbox" id="set-touchcontrols"></label>
+            <label class="settings-row"><span>Touch look sensitivity</span>
+              <input type="range" id="set-touchsens" min="0.2" max="3" step="0.05"> <span id="set-touchsens-v"></span>
+            </label>
+            <label class="settings-row"><span>Gamepad sensitivity</span>
+              <input type="range" id="set-padsens" min="0.5" max="8" step="0.1"> <span id="set-padsens-v"></span>
+            </label>
+            <label class="settings-row"><span>Gamepad deadzone</span>
+              <input type="range" id="set-paddeadzone" min="0" max="0.45" step="0.01"> <span id="set-paddeadzone-v"></span>
+            </label>
+            <label>Text size
+              <select id="set-textscale">
+                <option value="normal">Normal</option>
+                <option value="large">Large</option>
+                <option value="xl">Extra large</option>
+              </select>
+            </label>
+            <label>High contrast <input type="checkbox" id="set-contrast"></label>
+            <label>Battery saver <input type="checkbox" id="set-battery"></label>
+            <label class="settings-row"><span>Zoom (interface scale)</span>
+              <input type="range" id="set-uiscale2" min="0.8" max="1.4" step="0.05"> <span id="set-uiscale2-v"></span>
+            </label>
+            <div class="row"><button id="set-touch-layout" class="btn small">Edit touch layout</button>
+              <button id="set-touch-reset" class="btn small ghost">Reset layout</button></div>
           </div>
           <div class="panel"><h3>Gameplay &amp; HUD</h3>
             <label>HUD scale <input type="range" id="set-hudscale" min="0.8" max="1.4" step="0.05"> <span id="set-hudscale-v"></span></label>
@@ -279,6 +369,7 @@
         <div id="hud-timer">5:00</div>
         <div id="hud-mode">1v1</div>
       </div>
+      <button id="hud-pause" class="hud-pause" aria-label="Pause">II</button>
       <div id="killfeed"></div>
       <div id="hud-bottom-left">
         <div id="hud-hp"><span id="hp-num">100</span><div class="hp-bar"><div id="hp-fill"></div></div></div>
@@ -294,6 +385,40 @@
       <div id="reload-indicator" class="hidden">RELOADING</div>
       <div id="respawn-overlay" class="hidden"><div>Eliminated — respawning…</div></div>
       <div id="match-banner" class="hidden"></div>
+    </div>
+
+    <!-- ============ PAUSE / QUICK SETTINGS ============ -->
+    <div id="pause-menu" class="hidden">
+      <div class="pause-card">
+        <h2>Paused</h2>
+        <div id="pause-reason" class="muted"></div>
+        <div class="row wrap">
+          <button id="pause-resume" class="btn primary big">Resume</button>
+        </div>
+        <div class="pause-grid">
+          <label>Sensitivity <input type="range" id="pause-sens" min="0.2" max="4" step="0.05"> <span id="pause-sens-v"></span></label>
+          <label>FOV <input type="range" id="pause-fov" min="70" max="110" step="1"> <span id="pause-fov-v"></span></label>
+          <label>Graphics
+            <select id="pause-quality">
+              <option value="auto">Auto</option>
+              <option value="verylow">Very Low</option>
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+              <option value="ultra">Ultra</option>
+            </select>
+          </label>
+          <label>Master volume <input type="range" id="pause-vol" min="0" max="1" step="0.05"> <span id="pause-vol-v"></span></label>
+          <label class="row-inline"><span>Show FPS</span> <input type="checkbox" id="pause-fps"></label>
+          <label class="row-inline"><span>Battery saver</span> <input type="checkbox" id="pause-battery"></label>
+        </div>
+        <div class="row wrap">
+          <button id="pause-touch-layout" class="btn small">Edit touch layout</button>
+          <button id="pause-touch-toggle" class="btn small">Toggle touch controls</button>
+          <button id="pause-leave" class="btn small danger">Leave match</button>
+        </div>
+        <p class="muted small">Progress is saved on the server — leaving costs nothing but this match.</p>
+      </div>
     </div>
     <div id="match-end" class="hidden">
       <div class="match-end-card">

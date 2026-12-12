@@ -15,7 +15,10 @@ function portOpen(port) {
 }
 
 let server = null;
-if (!(await portOpen(3000))) {
+if (await portOpen(3000)) {
+  console.log('note: reusing the server already listening on :3000.');
+  console.log('      dev-only checks need it started with FRAGLINE_DEV_USERS=devtest.');
+} else {
   console.log('starting test server…');
   server = spawn(process.execPath, ['server/index.js'], {
     env: { ...process.env, PORT: '3000', FRAGLINE_VOTE_MS: '1200', FRAGLINE_DEV_USERS: 'devtest' },
@@ -26,7 +29,10 @@ if (!(await portOpen(3000))) {
     await new Promise(r => setTimeout(r, 100));
     if (await portOpen(3000)) break;
   }
-  if (!(await portOpen(3000))) {
+  if (await portOpen(3000)) {
+  console.log('note: reusing the server already listening on :3000.');
+  console.log('      dev-only checks need it started with FRAGLINE_DEV_USERS=devtest.');
+} else {
     console.error('test server failed to start');
     process.exit(1);
   }
@@ -36,9 +42,10 @@ process.on('exit', shutdown);
 process.on('SIGINT', () => { shutdown(); process.exit(130); });
 
 const suites = [
-  'static.mjs', 'physics.mjs', 'maps.mjs', 'client-ui.mjs',
+  'static.mjs', 'physics.mjs', 'maps.mjs', 'client-ui.mjs', 'platform.mjs',
   'e2e.mjs', 'voting.mjs', 'private.mjs', 'loadouts.mjs',
   'progression.mjs', 'matchflow.mjs', 'bots.mjs', 'security.mjs',
+  'package.mjs',
 ];
 let failed = 0;
 const results = [];

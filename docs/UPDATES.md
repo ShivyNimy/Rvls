@@ -1,0 +1,69 @@
+# FRAGLINE — updates
+
+## How the client learns about a new version
+
+1. `GET /api/version` returns `{ version, protocol, minClient, channel, notes,
+   updatedAt }` from `shared/app-info.js`.
+2. `client/src/updates.js` compares it with the running `APP_VERSION` using
+   `compareVersions()` (numeric, segment-wise; `1.2.0 < 1.10.0`).
+3. Only a **strictly newer** version produces a banner. Results are cached for
+   30 minutes, so a busy server is not polled.
+4. **A live match is never interrupted.** While `getInMatch()` is true the
+   banner is suppressed; the update is remembered and shown on the results
+   screen (`updates.refreshAfterMatch()`).
+
+The banner shows the version and up to three highlights, offers *Reload* and
+*Dismiss*, and dismissing hides it for the session.
+
+## How each platform actually updates
+
+| Platform | Mechanism | In-game banner |
+| --- | --- | --- |
+| Browser / PWA | service worker (`client/sw.js`) serves the cached shell, fetches fresh files in the background, and `skipWaiting` on demand | yes, plus the browser's own update prompt |
+| Linux `.deb` | `apt`/`dpkg` from your package source — install the newer `.deb` over the old one | yes |
+| Linux portable | download the newer archive and unpack it | yes |
+| Windows | run `install.ps1` from the newer zip; it replaces the program files | yes |
+| macOS | replace `FRAGLINE.app` | yes |
+| Android / iOS shell | OS store update where published; the bundled web assets ship inside the app | suppressed (`fraglineConfig.native` skips the service worker) |
+
+**Player data is never touched by an update.** Accounts, XP, currency,
+inventory and match history live in the server's `db.json`, which is outside
+every package directory and outside the app bundle. Updating replaces program
+files only. The launcher migrates an older in-repo database into the user data
+directory once, if one exists.
+
+## Recovery when an update goes wrong
+
+* **Launcher screen → Maintenance → Clear cached files** — deletes service
+  worker caches and unregisters the worker, then reloads the current build.
+* **Launcher screen → Maintenance → Reset settings** — restores graphics,
+  audio, control and touch-layout defaults. Progress and inventory are
+  server-side and untouched.
+* **Rollback on Linux** — install the previous `.deb` (`apt install
+  ./fragline_1.0.0_amd64.deb`); on portable builds, unpack the older archive
+  next to the new one.
+* **Protocol mismatch** — if the server reports a different `protocol` than the
+  client, the boot screen explains it instead of hanging, and the launcher logs
+  the mismatch at startup.
+
+## Release process this repo expects
+
+1. Bump `APP_VERSION` (and `PROTOCOL_VERSION` / `DATA_VERSION` if needed) in
+   `shared/app-info.js`, and prepend an entry to `RELEASE_NOTES`.
+2. `npm test` — the `package` suite fails if `package.json` disagrees with
+   `shared/app-info.js`.
+3. `npm run package` — writes `dist/` plus `dist/build-summary.json` with the
+   sha256 of every artifact.
+4. Publish the artifacts, keep the report with them, and point players at
+   `docs/INSTALL.md`.
+
+## Verified vs. not verified
+
+Verified in this environment: version comparison, 30-minute cache, banner
+suppression during a match, `/api/version` contents, service worker cache
+versioning, cache clearing, settings reset, launcher log records.
+
+Not verified here: an actual browser performing a live service-worker swap
+(no browser is available), `apt` upgrading a real installation (no root), and
+app-store update flows for Android/iOS (no toolchains). These follow the
+platforms' documented mechanisms; no bespoke updater pretends to replace them.

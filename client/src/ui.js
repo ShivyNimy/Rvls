@@ -14,8 +14,14 @@ export const DEFAULT_SETTINGS = {
   chSize: 6, chGap: 4, chColor: '#ffffff',
   volMaster: 0.8, volSfx: 0.9, volMusic: 0.4, volUi: 0.7,
   shadows: true, particles: true, uiscale: 1,
-  quality: 'high', renderScale: 1, fpsCap: 0, showFps: false,
+  // 'auto' lets graphics.js pick a preset from detected hardware
+  quality: 'auto', renderScale: 1, fpsCap: 0, showFps: false, dynamicRes: true,
   hudScale: 1, enemyColor: '#ff6b6b', killfeed: true, vignette: true, bob: true,
+  // cross-platform input
+  scheme: 'auto', touchControls: 'auto', touchSens: 1, padSens: 2.6, padDeadzone: 0.18,
+  padMap: {}, lastScheme: null,
+  // accessibility
+  textScale: 'normal', contrast: false, battery: false,
 };
 export const DEFAULT_KEYBINDS = {
   forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD',
@@ -629,6 +635,12 @@ export class UI {
       el.onchange = () => { s[key] = parse(el.value); this.saveSettings(); this.applySettings(); };
     };
     sel('set-quality', 'quality');
+    sel('set-scheme', 'scheme');
+    sel('set-textscale', 'textScale');
+    bind('set-touchsens', 'touchSens', v => v.toFixed(2));
+    bind('set-padsens', 'padSens', v => v.toFixed(1));
+    bind('set-paddeadzone', 'padDeadzone', v => v.toFixed(2));
+    bind('set-uiscale2', 'uiscale', v => v.toFixed(2));
     sel('set-renderscale', 'renderScale', parseFloat);
     sel('set-fpscap', 'fpsCap', parseInt);
     sel('set-enemycolor', 'enemyColor');
@@ -639,6 +651,22 @@ export class UI {
       el.onchange = () => { s[key] = el.checked; this.saveSettings(); this.applySettings(); after && after(); };
     };
     tog('set-showfps', 'showFps');
+    tog('set-dynamicres', 'dynamicRes');
+    tog('set-contrast', 'contrast');
+    tog('set-battery', 'battery');
+    this.$('set-touchcontrols').checked = s.touchControls !== false && s.touchControls !== 'off';
+    this.$('set-touchcontrols').onchange = (e) => {
+      s.touchControls = e.target.checked ? 'on' : 'off';
+      this.saveSettings(); this.applySettings();
+    };
+    this.$('set-touch-layout').onclick = () => {
+      this.audio.uiClick();
+      window.dispatchEvent(new CustomEvent('fragline-touch-layout'));
+    };
+    this.$('set-touch-reset').onclick = () => {
+      this.audio.uiClick();
+      window.dispatchEvent(new CustomEvent('fragline-touch-reset'));
+    };
     tog('set-killfeed', 'killfeed');
     tog('set-vignette', 'vignette');
     tog('set-bob', 'bob');
@@ -677,6 +705,14 @@ export class UI {
       list.appendChild(row);
     }
   }
+  showDetectedHardware(caps) {
+    const el = this.$('set-detected');
+    if (!el || !caps) return;
+    const gpu = (caps.gpu || '').replace(/ANGLE \(|\)/g, '').slice(0, 46);
+    el.textContent = `Detected: ${caps.platform} · ${caps.formFactor} · ${caps.tier} tier` +
+      (gpu ? ` · ${gpu}` : '') + (caps.cores ? ` · ${caps.cores} cores` : '');
+  }
+
   applySettings() {
     document.documentElement.style.setProperty('--uiscale', this.settings.uiscale);
     this.audio.setVolumes({
@@ -688,6 +724,9 @@ export class UI {
     document.body.dataset.showfps = this.settings.showFps ? '1' : '0';
     document.body.dataset.killfeed = this.settings.killfeed === false ? '0' : '1';
     document.body.dataset.vignette = this.settings.vignette === false ? '0' : '1';
+    document.documentElement.dataset.textscale = this.settings.textScale || 'normal';
+    document.documentElement.dataset.contrast = this.settings.contrast ? 'high' : 'normal';
+    document.body.dataset.hudscale = this.settings.hudScale;
     localStorage.setItem('fragline-settings', JSON.stringify(this.settings));
     localStorage.setItem('fragline-keybinds', JSON.stringify(this.keybinds));
     window.dispatchEvent(new CustomEvent('fragline-settings', { detail: this.settings }));
