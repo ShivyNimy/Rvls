@@ -880,7 +880,9 @@ function registerServiceWorker() {
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (reloading) return;
+    // A first install claims the page immediately; that page was served from
+    // the network, so there is nothing stale to reload away from.
+    if (reloading || !hadController) return;
     if (G.state === 'playing') {
       ui.toast?.('Update ready — it applies after this match');
       return;
