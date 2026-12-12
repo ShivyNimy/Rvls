@@ -43,7 +43,7 @@ process.on('SIGINT', () => { shutdown(); process.exit(130); });
 
 const suites = [
   'static.mjs', 'physics.mjs', 'maps.mjs', 'client-ui.mjs', 'platform.mjs',
-  'e2e.mjs', 'voting.mjs', 'private.mjs', 'loadouts.mjs',
+  'e2e.mjs', 'voting.mjs', 'private.mjs', 'friends.mjs', 'loadouts.mjs',
   'progression.mjs', 'matchflow.mjs', 'bots.mjs', 'graphics2.mjs', 'security.mjs',
   'package.mjs',
 ];

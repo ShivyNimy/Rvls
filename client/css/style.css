@@ -480,3 +480,46 @@ html[data-scheme="touch"] #click-to-play { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .btn.primary, .shop-item, #ammo.low, .hud-ammo.low { transition: none; animation: none; }
 }
+
+/* ============================================================
+   Play with friends — presence, invites, share links
+   ============================================================ */
+.invite-bar {
+  position: fixed; left: 50%; top: 14px; transform: translateX(-50%);
+  z-index: 60;
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(37,99,235,.96), rgba(29,78,216,.96));
+  border: 1px solid rgba(147,197,253,.5);
+  box-shadow: 0 18px 40px -18px rgba(0,0,0,.9);
+  color: #fff; font-weight: 600;
+  animation: inviteIn .22s ease-out;
+}
+@keyframes inviteIn { from { opacity: 0; transform: translate(-50%, -8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+.friend-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,.06);
+}
+.friend-row:last-child { border-bottom: 0; }
+.friend-name { font-weight: 600; }
+.friend-state { flex: 1; font-size: 12px; }
+.friend-status {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: #4b5563; flex: none;
+  box-shadow: 0 0 0 2px rgba(255,255,255,.04);
+}
+.friend-status.online { background: #34d399; box-shadow: 0 0 8px rgba(52,211,153,.75); }
+.friend-status.offline { background: #4b5563; }
+.friend-invite-block { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+.invite-label { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted, #8b95a7); margin-bottom: 8px; }
+.friend-invite-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.invite-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 8px; border-radius: 999px;
+  background: rgba(255,255,255,.05); border: 1px solid var(--line);
+  font-size: 13px;
+}
+.invite-chip.offline { opacity: .55; }
+.invite-chip .btn { padding: 2px 8px; font-size: 12px; }
+@media (prefers-reduced-motion: reduce) { .invite-bar { animation: none; } }

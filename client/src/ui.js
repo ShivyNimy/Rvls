@@ -15,7 +15,7 @@ export const DEFAULT_SETTINGS = {
   volMaster: 0.8, volSfx: 0.9, volMusic: 0.4, volUi: 0.7,
   shadows: true, particles: true, uiscale: 1,
   // phase 22 render features (each one is wired into the renderer)
-  ambientOcclusion: true, ibl: true, bloom: true, exposure: 1,
+  ambientOcclusion: true, ibl: true, bloom: true, exposure: 1.8,
   // 'auto' lets graphics.js pick a preset from detected hardware
   quality: 'auto', renderScale: 1, fpsCap: 0, showFps: false, dynamicRes: true,
   hudScale: 1, enemyColor: '#ff6b6b', killfeed: true, vignette: true, bob: true,
@@ -107,6 +107,15 @@ export class UI {
     this.$('party-join').onclick = () => { const c = this.$('party-code').value.trim(); if (c) this.net.send({ t: 'partyJoin', code: c }); };
     this.$('party-leave').onclick = () => this.net.send({ t: 'partyLeave' });
     this.net.on('party', (m) => this.updatePartyUI(m));
+
+    // ---- play with friends ----
+    this.$('private-copy-link').onclick = () => this.copyInviteLink('join', this.privateCode);
+    this.$('party-copy-link').onclick = () => this.copyInviteLink('party', this.partyCode);
+    this.$('invite-accept').onclick = () => this.acceptInvite();
+    this.$('invite-dismiss').onclick = () => this.hideInvite();
+    this.net.on('friendsStatus', (m) => this.renderFriends(m.friends));
+    this.net.on('invited', (m) => this.showInvite(m));
+    this.net.on('inviteSent', (m) => this.toast(`Invite sent to ${m.to}`));
     this.net.on('queueStatus', (m) => this.setQueueUI(m.mode));
 
     // ---- arsenal ----
@@ -144,13 +153,20 @@ export class UI {
 
     // ---- net events ----
     this.net.on('authOk', () => this.onLoggedIn());
-    this.net.on('profile', (m) => { if (m.challenges) this.challenges = m.challenges; if (m.achievements) this.achievements = m.achievements; this.refreshProfileUI(); });
+    this.net.on('profile', (m) => {
+      if (m.challenges) this.challenges = m.challenges;
+      if (m.achievements) this.achievements = m.achievements;
+      this.refreshProfileUI();
+      this.refreshFriends();   // presence changes with every friend add/remove
+    });
     this.net.on('stats', (m) => { this.challenges = m.challenges; this.achievements = m.achievements; this.renderStats(); });
     this.net.on('leaderboard', (m) => this.renderLeaderboard(m.entries));
     this.net.on('error', (m) => { this.toast(m.msg); this.$('login-error').textContent = m.msg; });
     this.net.on('toast', (m) => this.toast(m.msg));
     this.net.on('privateRoom', (m) => {
+      this.privateCode = m.code;
       this.$('private-code-display').innerHTML = `Match code <b>${m.code}</b> — share it so friends can join.`;
+      this.renderInviteList();
     });
     this.net.on('mapVote', (m) => this.showMapVote(m));
     this.net.on('mapVoteUpdate', (m) => this.updateVoteCounts(m));
@@ -189,6 +205,8 @@ export class UI {
     if (name === 'locker') this.renderAvatarPreview();
     if (name === 'shop') this.buildShop();
     if (name === 'profile') this.refreshProfileUI();
+    if (name === 'friends') { this.paintFriends(); this.refreshFriends(); }
+    if (name === 'play') { this.renderInviteList(); this.refreshFriends(); }
     if (name === 'leaderboard') this.net.send({ t: 'getLeaderboard' });
     if (name === 'stats') this.net.send({ t: 'getStats' });
     if (name === 'home') this.refreshProfileUI();
@@ -221,6 +239,125 @@ export class UI {
     this.$('party-info').textContent = m.code ? `Party ${m.code} — members: ${m.members.join(', ')}` : 'Solo — create or join a party to queue together.';
     this.$('party-leave').classList.toggle('hidden', !m.code);
     this.$('party-create').classList.toggle('hidden', !!m.code);
+    this.$('party-copy-link').classList.toggle('hidden', !m.code);
+    this.renderInviteList();
+  }
+
+  // ---------------- play with friends ----------------
+  refreshFriends() {
+    this.net.send({ t: 'friendsStatus' });
+  }
+
+  // Build a shareable link: /?join=CODE or /?party=CODE
+  inviteLink(kind, code) {
+    const base = `${location.origin}${location.pathname}`;
+    return code ? `${base}?${kind}=${encodeURIComponent(code)}` : null;
+  }
+
+  async copyInviteLink(kind, code) {
+    if (!code) { this.toast(kind === 'join' ? 'Host a private match first' : 'Create a party first'); return; }
+    const link = this.inviteLink(kind, code);
+    try {
+      await navigator.clipboard.writeText(link);
+      this.toast('Link copied — send it to a friend');
+    } catch {
+      // clipboard blocked (insecure origin / permissions): show it to copy by hand
+      this.toast(link);
+    }
+    this.audio.uiClick();
+  }
+
+  renderFriends(list) {
+    this.friendViews = list || [];
+    this.paintFriends();
+  }
+
+  // Draw the friend rows from the last known presence. Called immediately when
+  // the page opens so the list never flashes empty while the server replies.
+  paintFriends() {
+    const el = this.$('friend-list');
+    if (el) {
+      if (!this.friendViews.length) {
+        el.innerHTML = '<div class="muted" style="padding:10px 0">No friends yet. Add players by username.</div>';
+      } else {
+        el.innerHTML = this.friendViews.map(f => `
+          <div class="friend-row">
+            <span class="friend-status ${f.online ? 'online' : 'offline'}"></span>
+            <span class="friend-name">${f.name}</span>
+            <span class="muted friend-state">${f.status}</span>
+            ${f.canJoin ? `<button class="btn small primary" data-join="${f.privateCode}">Join</button>` : ''}
+            <button class="btn small ghost" data-invite="${f.name}" ${f.online ? '' : 'disabled'}>Invite</button>
+            <button class="btn small ghost" data-unfriend="${f.name}">Remove</button>
+          </div>`).join('');
+      }
+      el.querySelectorAll('[data-unfriend]').forEach(b => {
+        b.onclick = () => this.net.send({ t: 'removeFriend', username: b.dataset.unfriend });
+      });
+      el.querySelectorAll('[data-join]').forEach(b => {
+        b.onclick = () => { this.net.send({ t: 'joinPrivate', code: b.dataset.join }); this.audio.uiClick(); };
+      });
+      el.querySelectorAll('[data-invite]').forEach(b => {
+        b.onclick = () => this.inviteFriend(b.dataset.invite);
+      });
+    }
+    this.renderInviteList();
+  }
+
+  inviteFriend(name) {
+    this.net.send({ t: 'invite', to: name });
+    this.audio.uiClick();
+  }
+
+  // the quick-invite list on the play page
+  renderInviteList() {
+    const el = this.$('friends-invite-list');
+    if (!el) return;
+    const views = this.friendViews || [];
+    const hint = this.$('invite-hint');
+    if (hint) {
+      hint.textContent = this.privateCode
+        ? `(match ${this.privateCode})`
+        : this.partyCode ? `(party ${this.partyCode})` : '(host a private match first)';
+    }
+    if (!views.length) {
+      el.innerHTML = '<span class="muted">No friends yet — add players on the Friends page.</span>';
+      return;
+    }
+    el.innerHTML = views.map(f => `
+      <span class="invite-chip ${f.online ? 'online' : 'offline'}">
+        <span class="friend-status ${f.online ? 'online' : 'offline'}"></span>${f.name}
+        <button class="btn small ghost" data-quick-invite="${f.name}" ${f.online ? '' : 'disabled'}>Invite</button>
+      </span>`).join('');
+    el.querySelectorAll('[data-quick-invite]').forEach(b => {
+      b.onclick = () => this.inviteFriend(b.dataset.quickInvite);
+    });
+  }
+
+  showInvite(m) {
+    this.pendingInvite = m;
+    const bar = this.$('invite-bar');
+    if (!bar) return;
+    const what = m.kind === 'party' ? `a party (${m.code})` : `a private match (${m.code})`;
+    this.$('invite-text').textContent = `${m.from} invited you to ${what}`;
+    bar.classList.remove('hidden');
+    clearTimeout(this.inviteTimer);
+    this.inviteTimer = setTimeout(() => this.hideInvite(), 30000);
+    this.audio.uiClick();
+  }
+
+  hideInvite() {
+    clearTimeout(this.inviteTimer);
+    const bar = this.$('invite-bar');
+    if (bar) bar.classList.add('hidden');
+  }
+
+  acceptInvite() {
+    const inv = this.pendingInvite;
+    this.hideInvite();
+    if (!inv) return;
+    if (inv.kind === 'party') this.net.send({ t: 'partyJoin', code: inv.code });
+    else this.net.send({ t: 'joinPrivate', code: inv.code });
+    this.audio.uiClick();
   }
 
   // ---------------- arsenal ----------------
@@ -619,12 +756,8 @@ export class UI {
         </div>
       </div>`;
     // friends
-    this.$('friend-list').innerHTML = p.friends.length
-      ? p.friends.map(f => `<div class="friend-row"><span>${f}</span><button class="btn small ghost" data-unfriend="${f}">Remove</button></div>`).join('')
-      : '<div class="muted" style="padding:10px 0">No friends yet. Add players by username.</div>';
-    this.$('friend-list').querySelectorAll('[data-unfriend]').forEach(b => {
-      b.onclick = () => this.net.send({ t: 'removeFriend', username: b.dataset.unfriend });
-    });
+    // the friends panel renders live presence; keep the stored names in sync
+    if (!this.friendViews) this.friendViews = p.friends.map(name => ({ name, online: false, status: 'offline' }));
     this.buildArsenal();
   }
   renderLeaderboard(entries) {

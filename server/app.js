@@ -593,6 +593,40 @@ const tickTimer = setInterval(() => {
 tickTimer.unref?.();
 
 // ---------------- websocket handling ----------------
+// Live sessions by username, so friends can be invited and watched.
+function findSession(username) {
+  const needle = String(username || '').toLowerCase();
+  for (const s of clients.values()) {
+    if (s.user && !s.room && s.user.username.toLowerCase() === needle) return s;
+  }
+  // a player already in a match is still reachable for invites
+  for (const s of clients.values()) {
+    if (s.user && s.user.username.toLowerCase() === needle) return s;
+  }
+  return null;
+}
+
+// What a friend looks like to someone browsing their list.
+function friendView(session, name) {
+  const live = findSession(name);
+  const view = { name, online: !!live, status: 'offline', privateCode: null, partyCode: null, mode: null };
+  if (!live) return view;
+  view.partyCode = live.party || null;
+  if (live.room && live.room.private) {
+    view.privateCode = live.room.privateCode;
+    view.mode = live.room.mode;
+    view.status = 'in a private match';
+  } else if (live.room) {
+    view.status = `in a ${live.room.mode} match`;
+  } else if (live.queuedMode) {
+    view.status = 'in queue';
+  } else {
+    view.status = 'in the menu';
+  }
+  view.canJoin = !!view.privateCode;
+  return view;
+}
+
 const wss = new WebSocketServer({ server: http });
 let sessSeq = 0;
 
@@ -697,6 +731,9 @@ wss.on('connection', (ws) => {
         if (party.members.size >= 4) return send(ws, { t: 'error', msg: 'Party is full' });
         party.members.add(session); session.party = msg.code.toUpperCase();
         for (const m of party.members) send(m.ws, { t: 'party', code: session.party, members: [...party.members].map(x => x.user.username) });
+        for (const m of party.members) {
+          if (m !== session) send(m.ws, { t: 'toast', msg: `${session.user.username} joined the party` });
+        }
         break;
       }
       case 'partyLeave': {
@@ -791,6 +828,44 @@ wss.on('connection', (ws) => {
         break;
       }
       case 'getLeaderboard': send(ws, { t: 'leaderboard', entries: DB.leaderboard() }); break;
+      case 'friendsStatus': {
+        const friends = (session.user.friends || []).map(f => friendView(session, f));
+        send(ws, { t: 'friendsStatus', friends });
+        break;
+      }
+      case 'invite': {
+        // Invite a friend to the private match (or party) you are in.
+        if (Date.now() - (session.lastInviteAt || 0) < 1500) {
+          return send(ws, { t: 'error', msg: 'Slow down a moment' });
+        }
+        const target = findSession(msg.to);
+        if (!target || target === session) return send(ws, { t: 'error', msg: 'That friend is not online' });
+        if (!(session.user.friends || []).some(f => f.toLowerCase() === String(msg.to).toLowerCase())) {
+          return send(ws, { t: 'error', msg: 'Add them as a friend first' });
+        }
+        let kind = msg.kind === 'party' ? 'party' : 'match';
+        let code = null;
+        if (kind === 'party') {
+          code = session.party;
+          if (!code) kind = 'match';
+        }
+        if (kind === 'match') {
+          code = session.room && session.room.private ? session.room.privateCode : null;
+          if (!code) {
+            // no private match yet: invite them to the party instead
+            if (session.party) { kind = 'party'; code = session.party; }
+          }
+        }
+        if (!code) return send(ws, { t: 'error', msg: 'Host a private match first, then invite' });
+        session.lastInviteAt = Date.now();
+        send(target.ws, {
+          t: 'invited', from: session.user.username, kind, code,
+          mode: kind === 'match' ? session.room?.mode : null,
+          map: kind === 'match' ? session.room?.map?.id : null,
+        });
+        send(ws, { t: 'inviteSent', to: target.user.username, kind });
+        break;
+      }
       case 'addFriend': {
         const target = DB.findUser(msg.username || '');
         if (!target) return send(ws, { t: 'error', msg: 'Player not found' });

@@ -179,6 +179,28 @@ and the banners, and it is the only place that talks to the DOM shell.
 - **db.js** — JSON file store, debounced writes, scrypt password hashing,
   guest accounts, 3 loadout presets, skins, friends, transactions.
 
+## Playing with friends
+
+Three layers, all server-authoritative:
+
+1. **Presence.** The client asks `friendsStatus`; the server replies with one row
+   per friend — `online`, a human `status` string ("in the menu", "in a private
+   match — Spire"), the friend's `privateCode` / `partyCode` and a `canJoin`
+   flag. It is polled when the friends or play page opens and whenever the
+   profile changes, so the list follows the world without a push channel.
+2. **Invites.** `invite { to, kind }` resolves a join code — the sender's private
+   match if one is running, otherwise their party — and pushes `invited` to the
+   target (`from`, `kind`, `code`, `mode`, `map`) plus `inviteSent` back to the
+   sender. Guards: the target must be a friend, must be online, and invites are
+   throttled to one per 1.5 s. A party joining also toasts the existing members.
+3. **Join codes and links.** The same codes power `joinPrivate` / `partyJoin`.
+   The UI turns them into links (`?join=CODE`, `?party=CODE`) that `main.js`
+   consumes once after login and strips from the URL.
+
+Tests: `test/friends.mjs` (presence, party invite/join/leave, private-match
+invite, throttling, permission guards) plus static wiring checks that the DOM,
+`ui.js`, `main.js` and the service worker still agree with each other.
+
 ## Adding a map
 
 Append a new object to `MAP_LIST` in `shared/maps.js` with `boxes`, `spawns.A`,

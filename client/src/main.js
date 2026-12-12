@@ -298,10 +298,20 @@ net.on('matchStart', (m) => {
   G.player.onLand = (v) => audio.land();
   G.player.onSlide = () => audio.slide();
   // weapon rig
-  if (G.weaponRig) scene.remove(G.weaponRig);
+  if (G.weaponRig) { camera.remove(G.weaponRig); }
   G.weaponRig = new THREE.Group();
   camera.add(G.weaponRig);
   scene.add(camera);
+  // A soft lamp riding with the camera: the first-person weapon always reads,
+  // even when the player faces away from the sun and the wall behind is dark.
+  if (!G.viewLight) {
+    G.viewLight = new THREE.DirectionalLight(0xfff0da, 0.6);
+    G.viewLight.position.set(0.6, 1.0, 0.8);
+    G.viewLight.target.position.set(0, 0, -1);
+    G.viewLight.castShadow = false;
+    camera.add(G.viewLight);
+    camera.add(G.viewLight.target);
+  }
   G.muzzle = buildMuzzleFlash();
   G.weaponRig.add(G.muzzle);
   G.animator = new Animator(G.weaponRig, (ev) => {
@@ -343,12 +353,15 @@ function equipWeaponModel(slot, instant = false) {
   }
   const skinColor = weapon.skinColors[net.profile.loadout.skin % weapon.skinColors.length];
   const model = buildWeaponModel(weapon.id, skinColor);
+  // measure the model so the muzzle flash sits on the real barrel tip
+  model.updateMatrixWorld(true);
+  const bounds = new THREE.Box3().setFromObject(model);
   G.weaponRig.add(model);
   G.animator.setWeapon(weapon);
   if (G.player) G.player.adsZoom = weapon.adsZoom;
   if (!instant) G.animator.play('equip');
-  // muzzle position per weapon length
-  G.muzzle.position.set(0, 0.02, weapon.id === 'longbow' ? -0.72 : weapon.id === 'knife' ? -0.35 : -0.5);
+  G.muzzle.position.set(0, bounds.max.y - 0.012, bounds.min.z + 0.015);
+  G.muzzle.scale.setScalar(weapon.melee ? 0.4 : 1);
   updateHUDWeapon();
 }
 
@@ -382,7 +395,29 @@ net.on('roster', (m) => {
   }
 });
 
-net.on('authOk', (m) => { devtools.setAuthorized(!!m.dev); });
+net.on('authOk', (m) => {
+  devtools.setAuthorized(!!m.dev);
+  consumeInviteLink();
+});
+
+// Invite links: /?join=CODE opens that private match, /?party=CODE joins a party.
+// The code is consumed once and stripped from the URL so a reload does not
+// re-join. If joining fails the server replies with an error toast.
+function consumeInviteLink() {
+  let params;
+  try { params = new URLSearchParams(location.search); } catch { return; }
+  const join = (params.get('join') || '').trim().toUpperCase();
+  const party = (params.get('party') || '').trim().toUpperCase();
+  if (!join && !party) return;
+  try { history.replaceState({}, '', location.pathname); } catch { /* file: or sandboxed */ }
+  if (join) {
+    net.send({ t: 'joinPrivate', code: join });
+    ui.toast(`Joining match ${join}…`);
+  } else {
+    net.send({ t: 'partyJoin', code: party });
+    ui.toast(`Joining party ${party}…`);
+  }
+}
 net.on('devMetrics', (m) => { devtools.serverMetrics = m; });
 net.on('state', (m) => {
   G.lastSnapshot = m;
@@ -839,7 +874,27 @@ function registerServiceWorker() {
   // Native shells (Android/iOS) bundle the client inside the app, so a service
   // worker would only risk serving stale assets after an app update.
   if (window.fraglineConfig && window.fraglineConfig.native) return;
-  navigator.serviceWorker.register('/sw.js').catch((err) => {
+
+  // A new worker taking control means new code is on disk. Reload so the
+  // running page uses it — but never in the middle of a match.
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (reloading) return;
+    if (G.state === 'playing') {
+      ui.toast?.('Update ready — it applies after this match');
+      return;
+    }
+    reloading = true;
+    location.reload();
+  });
+
+  navigator.serviceWorker.register('/sw.js').then((reg) => {
+    // force a check for a new worker on every load
+    reg.update?.().catch(() => {});
+    if (reg.waiting) reg.waiting.postMessage('skip-waiting');
+    if (!hadController) return; // first install: nothing to reload for
+  }).catch((err) => {
     console.warn('[fragline] service worker unavailable:', err.message);
   });
 }

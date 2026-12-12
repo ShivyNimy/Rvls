@@ -30,6 +30,18 @@ function radialAlphaTexture(size = 64, power = 2.2) {
   return dataTexture(data, size, { srgb: false });
 }
 
+// The map palette was authored for the old flat renderer; used directly as a
+// PBR albedo multiplier it crushes everything to black after tone mapping.
+// Lift each colour to a workable albedo while keeping its hue.
+function liftColor(hex, targetLinear = 0.36) {
+  const c = new THREE.Color(hex);
+  const max = Math.max(c.r, c.g, c.b);
+  if (max < 1e-4) return hex;
+  const k = max < targetLinear ? targetLinear / max : 1;
+  c.multiplyScalar(k);
+  return c.getHex();
+}
+
 function ensureUv1(geo) {
   if (geo.attributes.uv && !geo.attributes.uv1) geo.setAttribute('uv1', geo.attributes.uv);
   return geo;
@@ -79,12 +91,12 @@ export function buildWorld(scene, map, settings = {}, renderer = null) {
   skyTex.needsUpdate = true;
 
   scene.background = skyTex;
-  scene.backgroundIntensity = map.skyIntensity ?? 1;
+  scene.backgroundIntensity = map.skyIntensity ?? 1.15;
 
   // IBL: real reflections and ambient from the same sky
   const env = renderer && settings.ibl !== false ? buildEnvironment(renderer, skyOpts) : null;
-  if (env) scene.environment = env.texture;
-  else scene.environment = null;
+  // metals need *something* to reflect; without PMREM the raw sky still works
+  scene.environment = env ? env.texture : (settings.ibl === false ? null : skyTex);
 
   // fog matches the horizon so geometry dissolves into the sky
   const fogNear = (map.fog?.[1] ?? 40) * (map.fogScale ?? 1);
@@ -99,21 +111,21 @@ export function buildWorld(scene, map, settings = {}, renderer = null) {
     quality,
     anisotropy,
     maxTextureSize: preset.textureSize ?? 256,
-    envIntensity: settings.envIntensity ?? 1,
+    envIntensity: settings.envIntensity ?? 1.35,
   });
 
   // --- lights ---
   const hemi = new THREE.HemisphereLight(
     map.hemiSky ?? map.sky, map.hemiGround ?? map.ground ?? 0x20242a,
-    (map.ambientIntensity ?? 0.55) * (settings.ambientScale ?? 1),
+    (map.ambientIntensity ?? 0.55) * 1.5 * (settings.ambientScale ?? 1),
   );
   group.add(hemi);
 
-  const ambient = new THREE.AmbientLight(map.ambient ?? 0x404a58, (map.ambientLift ?? 0.12) * (settings.ambientScale ?? 1));
+  const ambient = new THREE.AmbientLight(map.ambient ?? 0x404a58, (map.ambientLift ?? 0.12) * 2.2 * (settings.ambientScale ?? 1));
   group.add(ambient);
 
   const shadowsOn = settings.shadows !== false;
-  const sun = new THREE.DirectionalLight(map.sun?.color ?? 0xffffff, map.sun?.intensity ?? 1.6);
+  const sun = new THREE.DirectionalLight(map.sun?.color ?? 0xffffff, (map.sun?.intensity ?? 1.6) * 1.5);
   const sunPos = new THREE.Vector3(...(map.sun?.pos ?? [40, 60, 20]));
   sun.position.copy(sunPos);
   sun.castShadow = shadowsOn;
@@ -135,6 +147,15 @@ export function buildWorld(scene, map, settings = {}, renderer = null) {
   sun.target.position.set(0, 0, 0);
   group.add(sun);
   group.add(sun.target);
+
+  // cheap bounce light from the opposite side: fills the faces the sun
+  // cannot see so walls never crush to black
+  const fill = new THREE.DirectionalLight(map.fillColor ?? map.hemiSky ?? 0x8fa8c8, (map.fillIntensity ?? 0.5) * (settings.ambientScale ?? 1));
+  fill.position.set(-sunPos.x, Math.max(12, sunPos.y * 0.45), -sunPos.z);
+  fill.castShadow = false;
+  fill.target.position.set(0, 0, 0);
+  group.add(fill);
+  group.add(fill.target);
 
   // art-directed accent lights (map data): furnaces, lamps, neon
   const accentLights = [];
@@ -158,7 +179,7 @@ export function buildWorld(scene, map, settings = {}, renderer = null) {
   const groundSize = map.bounds * 2 + 60;
   // one texture tile every few metres, never a stretched single UV
   const groundRepeat = Math.max(1, Math.round(groundSize / (map.groundTile ?? 6)));
-  const groundMat = materials.get(groundRecipe, { color: map.ground, repeat: groundRepeat, seed: 3 });
+  const groundMat = materials.get(groundRecipe, { color: liftColor(map.ground, 0.3), repeat: groundRepeat, seed: 3 });
   const groundGeo = ensureUv1(new THREE.PlaneGeometry(groundSize, groundSize, 1, 1));
   const ground = new THREE.Mesh(groundGeo, groundMat);
   ground.rotation.x = -Math.PI / 2;
@@ -187,9 +208,10 @@ export function buildWorld(scene, map, settings = {}, renderer = null) {
     const recipe = TAG_RECIPE[tag] || 'wall';
     // repeat follows the largest face so texels stay square
     const repeats = Math.min(8, Math.max(1, Math.round(extent / 3)));
-    const key = `${recipe}|${color}|${repeats}`;
+    const lifted = liftColor(color);
+    const key = `${recipe}|${lifted}|${repeats}`;
     if (!matCache.has(key)) {
-      matCache.set(key, materials.get(recipe, { color, repeat: repeats, vertexColors: true }));
+      matCache.set(key, materials.get(recipe, { color: lifted, repeat: repeats, vertexColors: true }));
     }
     return matCache.get(key);
   };
@@ -343,6 +365,7 @@ export function buildWorld(scene, map, settings = {}, renderer = null) {
   return {
     group,
     sun,
+    fill,
     hemi,
     ambient,
     env,
@@ -360,6 +383,9 @@ export function buildWorld(scene, map, settings = {}, renderer = null) {
         sun.position.set(focus.x + sunPos.x, sunPos.y, focus.z + sunPos.z);
         sun.target.position.set(focus.x, 0, focus.z);
         sun.target.updateMatrixWorld();
+        fill.position.set(focus.x - sunPos.x, Math.max(12, sunPos.y * 0.45), focus.z - sunPos.z);
+        fill.target.position.set(focus.x, 0, focus.z);
+        fill.target.updateMatrixWorld();
       }
       for (const a of accentLights) {
         if (!a.flicker) continue;
@@ -604,14 +630,21 @@ export class CharacterRig {
     }
 
     this.group.position.set(state.pos.x, state.pos.y, state.pos.z);
-    this.group.rotation.y = state.yaw;
+    // shortest-path angular damping: instant network yaw updates used to snap
+    const yawDelta = Math.atan2(
+      Math.sin(state.yaw - this.group.rotation.y),
+      Math.cos(state.yaw - this.group.rotation.y),
+    );
+    this.group.rotation.y += yawDelta * (1 - Math.exp(-16 * dt));
 
     // ---- gait ----
     const moving = speedNorm > 0.05;
-    this.walkPhase += dt * (3.2 + speedNorm * 9);
+    // ease the gait amplitude in/out instead of switching abruptly
+    this.gait = THREE.MathUtils.damp(this.gait ?? 0, moving ? 1 : 0, 9, dt);
+    this.walkPhase += dt * (3.2 + speedNorm * 9) * (0.35 + this.gait * 0.65);
     const stride = Math.sin(this.walkPhase);
     const strideOff = Math.sin(this.walkPhase + Math.PI);
-    const legAmp = 0.62 * speedNorm;
+    const legAmp = 0.62 * speedNorm * (0.4 + this.gait * 0.6);
 
     this.legs.L.hip.rotation.x = stride * legAmp;
     this.legs.R.hip.rotation.x = strideOff * legAmp;

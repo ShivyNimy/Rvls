@@ -6,7 +6,7 @@
 // ============================================================
 
 export const APP_NAME = 'FRAGLINE';
-export const APP_VERSION = '1.1.0';
+export const APP_VERSION = '1.2.0';
 export const PROTOCOL_VERSION = 1;           // bump when client/server messages change incompatibly
 export const MIN_CLIENT_VERSION = '1.1.0';   // older clients are warned, not blocked
 export const DATA_VERSION = 2;               // db.json schema version
@@ -14,6 +14,16 @@ export const DATA_VERSION = 2;               // db.json schema version
 export const RELEASE_CHANNEL = 'stable';
 
 export const RELEASE_NOTES = [
+  {
+    version: '1.2.0',
+    date: '2026-12-12',
+    highlights: [
+      'Play with friends: live presence, party hub, one-tap invites and shareable match links',
+      'Brighter PBR scene: corrected image-based lighting, bounce fill light and rebalanced exposure',
+      'Smoother animation: sub-stepped weapon animation, damped remote-player turning and eased gait',
+      'New builds now reach you immediately — the service worker fetches app code from the network',
+    ],
+  },
   {
     version: '1.1.0',
     date: '2026-12-12',

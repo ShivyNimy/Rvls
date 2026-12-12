@@ -1,6 +1,37 @@
 # FRAGLINE — updates
 
-## Release notes — unreleased (renderer rewrite, phase 22)
+## Release notes — 1.2.0
+
+* **Play with friends.** The play page now has a friends hub: it lists your
+  friends with live presence ("in the menu", "in a private match — Spire"), lets
+  you invite any online friend in one click, and shows a "Join" button next to
+  friends who are hosting a private match you can drop into. Invites arrive in a
+  bar at the top of the screen (accept or dismiss, 30 s expiry) and a toast
+  confirms the ones you send.
+* **Shareable links.** "Copy match link" and "Copy party link" put
+  `?join=CODE` / `?party=CODE` on your clipboard; opening that link logs in and
+  drops straight into the match or party. The code is consumed once and stripped
+  from the URL, so a reload does not rejoin.
+* **Brighter, deeper scene.** The generated sky was being written to an sRGB
+  texture without encoding, which made the sky *and* the image-based lighting
+  about three times too dark — the root cause of metals reading as black
+  silhouettes. Fixed, plus a bounced fill light opposite the sun, a brighter
+  palette lift for map surfaces, a camera-mounted view light so the weapon is
+  always readable, and a rebalanced default exposure (1.8).
+* **Smoother animation.** Weapon animation now sub-steps long frames (up to four
+  1/90 s steps) instead of jumping a whole frame's phase, each state has its own
+  blend time (a shot blends in 30 ms, a reload 160 ms), and remote players turn
+  along the shortest path with damping instead of snapping. Walk cycles use an
+  eased gait amplitude, so starting and stopping a run no longer pops.
+* **You get new builds immediately.** The service worker was cache-first for
+  application code, which is why an older client could keep rendering an old
+  scene after an update. It is now network-first for HTML/JS/CSS (cache only as
+  an offline fallback) and reloads the page when a new worker takes over — unless
+  you are mid-match, in which case it waits and tells you.
+
+Version 1.2.0; protocol and save data are unchanged.
+
+## Previous release — 1.1.0 (renderer rewrite, phase 22)
 
 Shipped on the same `1.1.0` data version; no protocol or save changes.
 

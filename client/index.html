@@ -152,13 +152,21 @@
           <div id="private-code-display" class="muted"></div>
         </div>
         <div class="panel" id="party-panel">
-          <h3>Party</h3>
+          <h3>Play with friends</h3>
           <div id="party-info">Solo — create or join a party to queue together.</div>
           <div class="row">
             <button id="party-create" class="btn small">Create Party</button>
             <input id="party-code" class="field inline" placeholder="Party code">
             <button id="party-join" class="btn small">Join</button>
             <button id="party-leave" class="btn small ghost hidden">Leave Party</button>
+          </div>
+          <div class="row" id="party-share-row">
+            <button id="private-copy-link" class="btn small ghost">Copy match link</button>
+            <button id="party-copy-link" class="btn small ghost">Copy party link</button>
+          </div>
+          <div class="friend-invite-block">
+            <div class="invite-label">Invite a friend <span class="muted" id="invite-hint">(host a private match first)</span></div>
+            <div id="friends-invite-list" class="friend-invite-list"></div>
           </div>
         </div>
       </div>
@@ -449,6 +457,13 @@
   </section>
 
   <div id="toasts"></div>
+  <!-- invites arrive in any screen (menu, lobby or mid-match), so the bar lives
+       outside the screens and overlays everything -->
+  <div id="invite-bar" class="invite-bar hidden">
+    <span id="invite-text"></span>
+    <button id="invite-accept" class="btn small primary">Join</button>
+    <button id="invite-dismiss" class="btn small ghost">Dismiss</button>
+  </div>
 </div>
 <script type="module" src="/src/main.js"></script>
 </body>

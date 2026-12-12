@@ -8,8 +8,9 @@ Windows toolchain.
 npm test
 ──────── SUMMARY ────────
 PASS static · physics · maps · client-ui · platform · e2e · voting · private
-PASS loadouts · progression · matchflow · bots · graphics2 · security · package
-ALL SUITES PASSED           15 suites · 595 checks · 0 failures · ~170 s
+PASS friends · loadouts · progression · matchflow · bots · graphics2
+PASS security · package
+ALL SUITES PASSED           16 suites · 625 checks · 0 failures · ~150 s
 ```
 
 Every check runs against real code: the real `index.html` in jsdom, the real
@@ -28,6 +29,7 @@ exists. Nothing below is a mock of a system that does not exist.
 | `e2e.mjs` | 19 | login, queue, match start, movement, shooting, damage, score |
 | `voting.mjs` | 10 | map vote flow and tallying |
 | `private.mjs` | 9 | private match codes, join/leave, capacity |
+| **`friends.mjs`** | 29 | live friend presence, party create/invite/join/leave, private-match invites and codes, invite rate limiting and permission guards, share-link and deep-link wiring, service-worker freshness |
 | `loadouts.mjs` | 13 | three presets, swap, server-authoritative ownership |
 | `progression.mjs` | 12 | XP, levels, credits, achievements, daily reward |
 | `matchflow.mjs` | 19 | round end, rematch, leave, results |
@@ -102,7 +104,7 @@ Being explicit, because the alternative is a false claim:
 
 ```bash
 npm install
-npm test                 # 15 suites, spawns its own server on :3000
+npm test                 # 16 suites, spawns its own server on :3000
 npm run package          # then: node test/package.mjs verifies the artifacts
 node test/platform.mjs   # stands alone, no server needed
 ```

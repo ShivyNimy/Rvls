@@ -359,12 +359,12 @@ export function dataTexture(data, size, { srgb = false, repeat = 1, anisotropy =
 const RECIPES = {
   concrete:   { surface: 'concrete',  scale: 4,   metalness: 0.0,  roughness: 1.0, tint: 0x9aa0a6, normal: 1.6 },
   wall:       { surface: 'concrete',  scale: 6,   metalness: 0.0,  roughness: 1.05, tint: 0x8f959c, normal: 1.2 },
-  metal:      { surface: 'metal',     scale: 2.4, metalness: 0.92, roughness: 1.0, tint: 0xb9c0c8, normal: 1.4 },
+  metal:      { surface: 'metal',     scale: 2.4, metalness: 0.78, roughness: 1.0, tint: 0xb9c0c8, normal: 1.4 },
   painted:    { surface: 'metal',     scale: 3.0, metalness: 0.25, roughness: 1.1, tint: 0x8c99a6, normal: 1.0 },
-  container:  { surface: 'container', scale: 3.2, metalness: 0.55, roughness: 1.0, tint: 0xffffff, normal: 1.8 },
+  container:  { surface: 'container', scale: 3.2, metalness: 0.45, roughness: 1.0, tint: 0xffffff, normal: 1.8 },
   crate:      { surface: 'wood',      scale: 1.6, metalness: 0.0,  roughness: 1.0, tint: 0xc8a878, normal: 1.4 },
   asphalt:    { surface: 'asphalt',   scale: 8,   metalness: 0.08, roughness: 1.0, tint: 0x9ba3ab, normal: 1.2 },
-  grate:      { surface: 'grate',     scale: 1.6, metalness: 0.85, roughness: 1.0, tint: 0xaab2ba, normal: 1.6 },
+  grate:      { surface: 'grate',     scale: 1.6, metalness: 0.7, roughness: 1.0, tint: 0xaab2ba, normal: 1.6 },
   fabric:     { surface: 'fabric',    scale: 1.0, metalness: 0.0,  roughness: 1.0, tint: 0xb0b4b8, normal: 1.0 },
   plastic:    { surface: 'plastic',   scale: 0.8, metalness: 0.0,  roughness: 1.0, tint: 0x6f767e, normal: 0.8 },
   gunmetal:   { surface: 'gunmetal',  scale: 0.35, metalness: 1.0, roughness: 0.85, tint: 0x8e979f, normal: 0.7 },
@@ -658,12 +658,15 @@ export function rayHitsBoxes(origin, dir, maxDist, boxes, ignoreMesh = null, bia
 // Equirectangular sky as raw pixels, then PMREM-filtered for real IBL:
 // metals get reflections, everything gets soft ambient light that matches
 // the sky instead of a flat hemisphere colour.
-export function generateSkyEquirect({ width = 256, height = 128, skyTop, horizon, ground, sunDir, sunColor, haze = 0.5 } = {}) {
+export function generateSkyEquirect({ width = 256, height = 128, skyTop, horizon, ground, sunDir, sunColor, haze = 0.5, boost = 1 } = {}) {
   const data = new Uint8Array(width * height * 4);
   const top = new THREE.Color(skyTop ?? 0x1b2b45);
   const hor = new THREE.Color(horizon ?? 0x8fa6c0);
   const gnd = new THREE.Color(ground ?? 0x2a2e34);
   const sun = new THREE.Color(sunColor ?? 0xfff0c8);
+  // The buffer is tagged SRGBColorSpace, so linear working-space colours have to
+  // be encoded or the whole sky (and the IBL built from it) comes out far too dark.
+  boost = Math.max(0.1, boost);
   // accept either a THREE.Vector3 or a plain [x,y,z] (map data is arrays)
   const sd = sunDir
     ? (Array.isArray(sunDir) ? new THREE.Vector3(sunDir[0], sunDir[1], sunDir[2]) : sunDir.clone()).normalize()
@@ -698,9 +701,12 @@ export function generateSkyEquirect({ width = 256, height = 128, skyTop, horizon
       c.r += cloud; c.g += cloud; c.b += cloud;
 
       const i = (y * width + x) * 4;
-      data[i] = clamp255(Math.min(1, c.r));
-      data[i + 1] = clamp255(Math.min(1, c.g));
-      data[i + 2] = clamp255(Math.min(1, c.b));
+      const enc = new THREE.Color(
+        Math.min(1, c.r * boost), Math.min(1, c.g * boost), Math.min(1, c.b * boost));
+      enc.convertLinearToSRGB();
+      data[i] = clamp255(enc.r);
+      data[i + 1] = clamp255(enc.g);
+      data[i + 2] = clamp255(enc.b);
       data[i + 3] = 255;
     }
   }

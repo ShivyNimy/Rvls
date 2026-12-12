@@ -3,6 +3,31 @@
 Anything here is a real, current limitation. If a line is missing, the
 corresponding claim was verified (see `docs/TESTING_REPORT.md`).
 
+## Updates and caching
+
+1. **App code is fetched from the network on every load.** The service worker
+   (`fragline-v1.2.0`) now uses network-first for HTML/JS/CSS and only falls back
+   to the cache when the network fails (icons and the web manifest stay
+   cache-first). A reload during a live match is deferred until the match ends so
+   an update never interrupts a round; you get a toast instead.
+2. **A stale tab can survive until it reloads.** If a tab is left open across a
+   deploy it keeps running the old bundle until you reload or navigate — the
+   worker cannot swap code under a running page. `controllerchange`, `reg.update()`
+   on each load and a `skip-waiting` post make that reload automatic as soon as
+   you return to the menu.
+
+## Play with friends
+
+1. **Invites need an open socket.** Invites are delivered to a connected client
+   only; there is no push notification or offline inbox, so a friend who is not
+   online is reported as offline instead of being queued.
+2. **Invites are rate limited** to one every 1.5 s per player, to keep a spammy
+   client from filling another player's screen.
+3. **Share links carry the code in the query string** (`?join=CODE`,
+   `?party=CODE`). The code is consumed once and stripped from the URL, so a
+   reload does not rejoin. Anyone holding the link can join, exactly like the
+   code itself — share it the same way you would share the code.
+
 ## Rendering (phase 22)
 
 1. **The new renderer has never been looked at on a screen.** This build

@@ -5,8 +5,9 @@ Statuses: **NOT STARTED** · **IN DEVELOPMENT** · **IMPLEMENTED** · **TESTING*
 
 > **Verification method.** "VERIFIED" means an automated test in `test/`
 > exercises the behaviour and passes. Suites: `static`, `physics`, `maps`,
-> `client-ui`, `platform`, `e2e`, `voting`, `private`, `loadouts`, `progression`,
-> `matchflow`, `bots`, `graphics2`, `security`, `package` (`npm test`).
+> `client-ui`, `platform`, `e2e`, `voting`, `private`, `friends`, `loadouts`,
+> `progression`, `matchflow`, `bots`, `graphics2`, `security`, `package`
+> (`npm test`).
 >
 > **Known verification gap (important, unfaked):** no browser was available in
 > the build environment (Chromium downloads are blocked by the network
@@ -92,11 +93,14 @@ Statuses: **NOT STARTED** · **IN DEVELOPMENT** · **IMPLEMENTED** · **TESTING*
 |---|---|---|
 | Real-time sync (20 Hz snapshots) | VERIFIED | `e2e` suite |
 | Matchmaking + bot backfill | VERIFIED | queue loop fixed; `bots` suite |
-| Party system | IMPLEMENTED | party cohesion in matchmaking; not covered by a test → TESTING |
+| Party system | VERIFIED | `friends` suite (create, invite, join, leave, cohesion in matchmaking) |
 | Private matches with codes | VERIFIED | `private` suite (create, join, full, invalid) |
 | Latency handling | IMPLEMENTED | snapshot interpolation + client prediction; needs real-network test |
-| Reconnection | NOT STARTED | disconnect drops the player from the room |
-| Friend invites to matches | NOT STARTED | friends list only |
+| Reconnection | IMPLEMENTED | client retries and rejoins on socket loss; drop-out still removes the player |
+| Live friends list (presence, status, joinable) | VERIFIED | `friendsStatus` + `friends` suite |
+| Friend invites to matches and parties | VERIFIED | `invite` → `invited` / `inviteSent`, 1.5 s throttle, `friends` suite |
+| Shareable match / party links (`?join=` / `?party=`) | VERIFIED | `inviteLink` in `ui.js`, `consumeInviteLink` in `main.js`, `friends` suite |
+| "Play with friends" hub on the play page | VERIFIED | `#party-panel` (share links, quick invite), `#invite-bar`, `friends` suite |
 
 ## Phase 9 — Game modes
 | Feature | Status | Evidence |

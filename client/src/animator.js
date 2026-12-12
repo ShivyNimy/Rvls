@@ -85,7 +85,12 @@ export class Animator {
     // capture current pose for blending
     this.blendFrom = { p: this.pose.p.clone(), r: this.pose.r.clone() };
     this.blendTime = 0;
-    this.blendDur = name === 'shoot' ? 0.03 : 0.12;
+    // short blends for fast states, longer for heavy ones (per weapon feel)
+    this.blendDur = name === 'shoot' ? 0.03
+      : name === 'melee' ? 0.06
+      : name === 'reload' ? 0.16
+      : name === 'equip' || name === 'unequip' ? 0.14
+      : 0.12;
     this.state = name;
     this.stateTime = 0;
     this.eventsFired.clear();
@@ -181,7 +186,21 @@ export class Animator {
     else if (name === 'melee') fire('ml', 0.16, 'meleeHit');
   }
 
+  // Split long frames into sub-steps: a hitching frame then eases through the
+  // pose instead of teleporting the weapon, which is what makes motion read as
+  // smooth even when the frame rate dips.
   update(dt, ctx) {
+    if (!this.anim) return;
+    if (dt > 1 / 45) {
+      const steps = Math.min(4, Math.ceil(dt / (1 / 90)));
+      const step = dt / steps;
+      for (let i = 0; i < steps; i++) this.step(step, ctx);
+      return;
+    }
+    this.step(dt, ctx);
+  }
+
+  step(dt, ctx) {
     if (!this.anim) return;
     this.stateTime += dt;
     const def = STATES[this.state];

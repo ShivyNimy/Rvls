@@ -34,16 +34,22 @@ for (let round = 0; round < 3; round++) {
   const start = await on(a, 'matchStart');
   await sleep(150);
   const tracked = new Map(); // botId -> {min,max,dist,last}
+  // Sample a fixed number of snapshots rather than a fixed wall-clock window:
+  // on a loaded machine the server ticks slower, and a pure time bound would
+  // measure how busy the box was instead of how far the bots walked.
+  const SNAPSHOTS = 80;
   const t0 = Date.now();
+  let sampled = 0;
   let patrol = 0;
-  while (Date.now() - t0 < 20000) {
-    await sleep(250);
+  while (sampled < SNAPSHOTS && Date.now() - t0 < 45000) {
+    await sleep(120);
     // patrol toward the middle of the map so bots can actually find us
     patrol += 0.28;
     const px = Math.cos(patrol) * 26, pz = Math.sin(patrol) * 26;
     a.ws.send(JSON.stringify({ t: 'input', pos: { x: px, y: 0, z: pz }, yaw: patrol, pitch: 0, vel: { x: 0, y: 0, z: 0 } }));
     const s = a.msgs.filter(m => m.t === 'state').pop();
     if (!s) continue;
+    sampled++;
     for (const p of s.players) {
       if (p.id === start.yourId) continue;
       if (!tracked.has(p.id)) tracked.set(p.id, { minX: p.pos.x, maxX: p.pos.x, minZ: p.pos.z, maxZ: p.pos.z, dist: 0, last: { ...p.pos }, alive: true });

@@ -13,15 +13,24 @@ import { MaterialLibrary } from './materials.js';
 let _lib = null;
 function lib() {
   if (!_lib) {
-    _lib = new MaterialLibrary({ quality: 1, maxTextureSize: 128, anisotropy: 4, envIntensity: 1.15 });
+    _lib = new MaterialLibrary({ quality: 1, maxTextureSize: 128, anisotropy: 4, envIntensity: 1.9 });
   }
   return _lib;
 }
-const mGun = (color) => lib().get('gunmetal', { color, repeat: 1, ao: false });
-const mAno = (color) => lib().get('anodized', { color, repeat: 1, ao: false });
-const mEngraved = (color) => lib().get('engraved', { color, repeat: 1, ao: false });
-const mPoly = (color) => lib().get('plastic', { color, repeat: 1, ao: false, roughness: 1.25 });
-const mRubber = (color = 0x121316) => lib().get('rubber', { color, repeat: 1, ao: false });
+// Gun tints are multiplied by the albedo map, so a very dark tint landed the
+// whole weapon near black however much light reached it. Lift each tint to a
+// workable albedo while keeping its hue.
+function lift(hex, targetLinear) {
+  const c = new THREE.Color(hex);
+  const max = Math.max(c.r, c.g, c.b);
+  if (max < 1e-4) return hex;
+  return c.multiplyScalar(max < targetLinear ? targetLinear / max : 1).getHex();
+}
+const mGun = (color) => lib().get('gunmetal', { color: lift(color, 0.30), repeat: 1, ao: false });
+const mAno = (color) => lib().get('anodized', { color: lift(color, 0.20), repeat: 1, ao: false });
+const mEngraved = (color) => lib().get('engraved', { color: lift(color, 0.46), repeat: 1, ao: false });
+const mPoly = (color) => lib().get('plastic', { color: lift(color, 0.16), repeat: 1, ao: false, roughness: 1.25 });
+const mRubber = (color = 0x121316) => lib().get('rubber', { color: lift(color, 0.09), repeat: 1, ao: false });
 const mLens = () => lib().glass({ color: 0x8fd4ff, transmission: 0.55, roughness: 0.04, thickness: 0.05 });
 
 const STYLE = {
@@ -413,7 +422,13 @@ const BUILDERS = {
  */
 export function buildWeaponModel(weaponId, skinColor) {
   const build = BUILDERS[weaponId] || buildVk7;
-  const g = build(skinColor ?? 0x6f8fb0);
+  // The models are authored at true scale; trim them slightly and push them
+  // forward so the stock never intrudes into the near plane.
+  const g = new THREE.Group();
+  const model = build(skinColor ?? 0x6f8fb0);
+  model.scale.setScalar(0.9);
+  model.position.z -= 0.06;
+  g.add(model);
   g.traverse((o) => {
     if (o.isMesh) {
       o.castShadow = false;
