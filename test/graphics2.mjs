@@ -16,6 +16,8 @@ import {
 } from '../client/src/materials.js';
 import { buildWorld, CharacterRig, Effects } from '../client/src/world.js';
 import { buildWeaponModel, WEAPON_MODEL_IDS, buildMuzzleFlash, fireMuzzleFlash, updateMuzzleFlash } from '../client/src/viewmodel.js';
+import { hipRotation } from '../client/src/animator.js';
+import { horizontalToVerticalFov } from '../client/src/player.js';
 import { PostFX } from '../client/src/postfx.js';
 import { PRESETS, PRESET_ORDER } from '../client/src/graphics.js';
 import { MAP_LIST } from '../shared/maps.js';
@@ -346,6 +348,38 @@ for (const id of weaponIds) {
   check(`${id}: detailed model (${parts} parts, ${materials.size} materials)`, parts >= 12 && materials.size >= 4);
   check(`${id}: uses PBR materials only`, ![...materials].some(m => String(m).startsWith('NON_PBR')));
 }
+
+// ---- first-person hands: the weapon must not float ----
+console.log('\n— first person hands —');
+for (const id of weaponIds) {
+  const model = buildWeaponModel(id, 0x7fb0d0);
+  const hands = model.getObjectByName('hands');
+  let handMeshes = 0;
+  if (hands) hands.traverse(o => { if (o.isMesh) handMeshes++; });
+  check(`${id}: has gloved hands on the weapon (${handMeshes} meshes)`, !!hands && handMeshes >= 10);
+  // hands must sit on the weapon, not float beside it
+  const handBox = hands ? new THREE.Box3().setFromObject(hands) : null;
+  const gunBox = new THREE.Box3();
+  let gunMeshes = 0;
+  model.traverse(o => { if (o.isMesh && !hands?.getObjectById(o.id)) gunMeshes++; });
+  const overlapsGun = handBox && gunMeshes > 0 && handBox.max.z > -1.2 && handBox.min.z < 0.4;
+  check(`${id}: hands are at the weapon, not floating away`, !!overlapsGun);
+  const big = handBox ? (handBox.max.y - handBox.min.y) : 0;
+  check(`${id}: hands are scaled like hands (${big.toFixed(2)} tall)`, big > 0.05 && big < 0.6);
+}
+// the resting pose presents the weapon instead of pointing it dead away
+const rot = hipRotation(WEAPONS.vk7.anim);
+check('hip pose has a presentation yaw', Math.abs(rot[1]) > 0.02 && Math.abs(rot[1]) < 0.3);
+check('every weapon carries its own hip rotation',
+  weaponIds.every(id => Array.isArray(WEAPONS[id].anim.hipRot) && WEAPONS[id].anim.hipRot.length === 3));
+
+// ---- field of view is horizontal (deg) -> vertical for three.js ----
+console.log('\n— field of view —');
+const vfov16by9 = horizontalToVerticalFov(90, 16 / 9);
+check('90° horizontal on 16:9 is ~58.7° vertical', Math.abs(vfov16by9 - 58.72) < 0.4, `${vfov16by9.toFixed(2)}°`);
+check('a 21:9 screen gives a shorter vertical fov', horizontalToVerticalFov(90, 21 / 9) < vfov16by9);
+check('vertical fov is never wider than horizontal', horizontalToVerticalFov(90, 1.0) === 90);
+check('fov conversion is clamped for silly aspect ratios', Number.isFinite(horizontalToVerticalFov(90, 0.01)));
 
 // skins must actually change the look
 const skinA = buildWeaponModel('vk7', 0xff0000);

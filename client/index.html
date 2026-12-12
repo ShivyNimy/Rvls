@@ -134,6 +134,13 @@
       <!-- PLAY -->
       <div id="page-play" class="page">
         <h2>Select Mode</h2>
+        <div class="map-choose">
+          <div class="map-choose-head">
+            <span class="donate-label">Map</span>
+            <span class="muted" id="map-choose-note">Pick the map yourself, or let the lobby vote.</span>
+          </div>
+          <div id="map-pick" class="map-pick"></div>
+        </div>
         <div id="mode-grid" class="mode-grid"></div>
         <div id="queue-panel" class="panel hidden">
           <h3 id="queue-title">Finding match…</h3>
@@ -145,6 +152,7 @@
           <div id="private-info" class="muted">Host a match with bots, then share the code with friends.</div>
           <div class="row">
             <select id="private-mode" class="field inline"></select>
+            <select id="private-map" class="field inline"></select>
             <button id="private-create" class="btn small primary">Host Private Match</button>
             <input id="private-code" class="field inline" placeholder="Match code">
             <button id="private-join" class="btn small">Join</button>

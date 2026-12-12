@@ -7,6 +7,13 @@
 import * as THREE from 'three';
 import { PLAYER, collide, tryStepUp, clamp, damp } from '../../shared/physics.js';
 
+// Horizontal field of view (the number in the settings menu) -> three.js
+// vertical field of view for a given aspect ratio.
+export function horizontalToVerticalFov(hFovDeg, aspect) {
+  const h = (hFovDeg * Math.PI) / 180;
+  return (2 * Math.atan(Math.tan(h / 2) / Math.max(0.2, aspect)) * 180) / Math.PI;
+}
+
 export class PlayerController {
   constructor(camera, settings, keybinds) {
     this.camera = camera;
@@ -167,13 +174,16 @@ export class PlayerController {
   }
 
   updateCamera(dt, hSpeed) {
-    // FOV: base + sprint kick - ADS zoom + slide kick
+    // FOV: base + sprint kick - ADS zoom + slide kick. The setting is a
+    // *horizontal* field of view (what players mean by "90 FOV"); three.js
+    // wants it vertical, so convert through the aspect ratio. Feeding 90
+    // straight in produced a 90° vertical / ~121° horizontal fisheye.
     let targetFov = this.settings.fov;
     if (this.sprinting) targetFov += 6;
     if (this.sliding) targetFov += 10;
     targetFov -= this.ads * (this.settings.fov - this.settings.fov / this.adsZoom);
     this.fov = damp(this.fov, targetFov, 10, dt);
-    this.camera.fov = this.fov;
+    this.camera.fov = horizontalToVerticalFov(this.fov, this.camera.aspect || 16 / 9);
     this.camera.updateProjectionMatrix();
 
     // bob

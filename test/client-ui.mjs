@@ -141,8 +141,39 @@ check('keybind rows rendered', kbRows.length >= 10);
 // --- queue flow ---
 ui.showPage('play');
 const modeCard = window.document.querySelector('#mode-grid > *');
+
+// --- map choice: pick the map instead of letting the lobby vote ---
+const mapCards = window.document.querySelectorAll('#map-pick .map-card');
+check('map picker lists every map plus "any"', mapCards.length >= 4);
+check('"any map" is the default', mapCards[0].classList.contains('selected'));
+const pickTarget = mapCards[2];
+const pickedId = pickTarget.dataset.map;
+pickTarget.click();
+check('picking a map highlights it', pickTarget.classList.contains('selected'));
+check('picking a map clears the previous highlight', !mapCards[0].classList.contains('selected'));
+check('map choice persists to settings',
+  JSON.parse(window.localStorage.getItem('fragline-settings')).mapPreference === pickedId);
+
 modeCard.click();
 check('clicking a mode sends a queue request', net.sent.some(m => m.t === 'queue'));
+const queueMsg = net.sent.filter(m => m.t === 'queue').pop();
+check('the queue request carries the chosen map', queueMsg && queueMsg.map === pickedId);
+check('queue panel names the chosen map',
+  window.document.getElementById('queue-title').textContent.toLowerCase().includes(pickedId.slice(0, 4)),
+  `title="${window.document.getElementById('queue-title').textContent}" picked=${pickedId}`);
+
+// back to "any" and queue again: the request must not pin a map
+mapCards[0].click();
+check('choosing "any map" clears the preference',
+  JSON.parse(window.localStorage.getItem('fragline-settings')).mapPreference === 'any');
+
+// --- private match map selector ---
+const privMap = window.document.getElementById('private-map');
+check('private match has a map selector', privMap && privMap.options.length >= 3);
+privMap.value = privMap.options[1].value;
+window.document.getElementById('private-create').click();
+const priv = net.sent.filter(m => m.t === 'createPrivate').pop();
+check('hosting a private match sends the chosen map', priv && priv.map === privMap.options[1].value);
 
 // --- map vote interaction ---
 net.emit('mapVote', {

@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { buildEnvironment } from './materials.js';
 import { WEAPON_LIST, getWeapon, SLOT_PRIMARY, SLOT_SECONDARY, SLOT_MELEE } from '../../shared/weapons.js';
 import { buildWeaponModel } from './viewmodel.js';
+import { MAP_LIST } from '../../shared/maps.js';
 
 export const DEFAULT_SETTINGS = {
   sens: 1, adsSens: 1, fov: 90, invertY: false,
@@ -19,6 +20,8 @@ export const DEFAULT_SETTINGS = {
   // 'auto' lets graphics.js pick a preset from detected hardware
   quality: 'auto', renderScale: 1, fpsCap: 0, showFps: false, dynamicRes: true,
   hudScale: 1, enemyColor: '#ff6b6b', killfeed: true, vignette: true, bob: true,
+  // 'any' = vote for the map; otherwise the map the player wants to play
+  mapPreference: 'any',
   // cross-platform input
   scheme: 'auto', touchControls: 'auto', touchSens: 1, padSens: 2.6, padDeadzone: 0.18,
   padMap: {}, lastScheme: null,
@@ -89,13 +92,19 @@ export class UI {
 
     // ---- play ----
     this.buildModes();
+    this.buildMapPicker();
+    const privMap = this.$('private-map');
+    privMap.innerHTML = MAP_LIST.map(m => `<option value="${m.id}">${m.name}</option>`).join('');
+    // remember the host's last private-map choice
+    const savedPriv = this.settings?.mapPreference;
+    if (savedPriv && MAP_LIST.some(m => m.id === savedPriv)) privMap.value = savedPriv;
     this.$('cancel-queue').onclick = () => { this.net.send({ t: 'leaveQueue' }); this.setQueueUI(null); };
     this.$('party-create').onclick = () => this.net.send({ t: 'partyCreate' });
     // private matches
     const privMode = this.$('private-mode');
     privMode.innerHTML = MODES_UI.map(m => `<option value="${m.id}">${m.name}</option>`).join('');
     this.$('private-create').onclick = () => {
-      this.net.send({ t: 'createPrivate', mode: privMode.value });
+      this.net.send({ t: 'createPrivate', mode: privMode.value, map: this.$('private-map').value });
       this.audio.uiClick();
     };
     this.$('private-join').onclick = () => {
@@ -223,16 +232,80 @@ export class UI {
       card.onclick = () => {
         this.audio.uiClick();
         this.queuedMode = m.id;
-        this.net.send({ t: 'queue', mode: m.id });
+        this.net.send({ t: 'queue', mode: m.id, map: this.mapChoice() });
         this.setQueueUI(m.id);
       };
       grid.appendChild(card);
     }
   }
+  // 'any' = let the lobby vote; anything else is a map the player wants.
+  mapChoice() {
+    const pref = this.mapPreference || 'any';
+    return pref === 'any' ? null : pref;
+  }
+
+  buildMapPicker() {
+    const el = this.$('map-pick');
+    if (!el) return;
+    const entries = [{ id: 'any', name: 'Any map', desc: 'Lobby votes' }, ...MAP_LIST.map(m => ({ id: m.id, name: m.name, desc: m.theme || m.desc || '' }))];
+    el.innerHTML = '';
+    for (const entry of entries) {
+      const btn = document.createElement('button');
+      btn.className = 'map-card';
+      btn.dataset.map = entry.id;
+      btn.innerHTML = `<b>${entry.name}</b><span>${entry.desc}</span>`;
+      btn.onclick = () => this.chooseMap(entry.id);
+      el.appendChild(btn);
+    }
+    const saved = this.settings?.mapPreference;
+    this.mapPreference = saved && entries.some(e => e.id === saved) ? saved : 'any';
+    this.syncMapPicker();
+  }
+
+  chooseMap(id) {
+    this.mapPreference = id;
+    this.audio.uiClick();
+    this.syncMapPicker();
+    try {
+      this.settings.mapPreference = id;
+      localStorage.setItem('fragline-settings', JSON.stringify(this.settings));
+    } catch { /* storage may be blocked */ }
+    // already in a queue: requeue so the server sees the new choice
+    if (this.queuedMode) {
+      this.net.send({ t: 'leaveQueue' });
+      this.net.send({ t: 'queue', mode: this.queuedMode, map: this.mapChoice() });
+      this.setQueueUI(this.queuedMode);
+    }
+  }
+
+  syncMapPicker() {
+    const el = this.$('map-pick');
+    if (!el) return;
+    const pref = this.mapPreference || 'any';
+    el.querySelectorAll('.map-card').forEach(card => {
+      card.classList.toggle('selected', card.dataset.map === pref);
+    });
+    const note = this.$('map-choose-note');
+    if (note) {
+      note.textContent = pref === 'any'
+        ? 'Pick the map yourself, or let the lobby vote.'
+        : `You are choosing ${MAP_LIST.find(m => m.id === pref)?.name || pref} — no vote needed.`;
+    }
+  }
+
   setQueueUI(mode) {
     this.queuedMode = mode;
     this.$('queue-panel').classList.toggle('hidden', !mode);
-    if (mode) this.$('queue-title').textContent = `Finding ${MODES_UI.find(m => m.id === mode)?.name || mode} match…`;
+    if (!mode) return;
+    const modeName = MODES_UI.find(m => m.id === mode)?.name || mode;
+    const pick = this.mapChoice?.();
+    const map = pick ? MAP_LIST.find(m => m.id === pick) : null;
+    this.$('queue-title').textContent = map
+      ? `Finding ${modeName} match on ${map.name}…`
+      : `Finding ${modeName} match…`;
+    this.$('queue-status').textContent = map
+      ? `Your map: ${map.name} — starting without a vote`
+      : 'Searching for players';
   }
   updatePartyUI(m) {
     this.partyCode = m.code;

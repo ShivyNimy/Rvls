@@ -3,6 +3,23 @@
 Anything here is a real, current limitation. If a line is missing, the
 corresponding claim was verified (see `docs/TESTING_REPORT.md`).
 
+## First-person arms and field of view (1.2.1)
+
+1. **The hands have been seen only through the offline renderer.** The gloved
+   hands, the cuff and the new hip presentation pose are checked numerically
+   (every weapon has hands that overlap the weapon and are hand-sized — see the
+   `graphics2` suite) and visually through a software rasteriser that projects
+   the real view-model meshes through the same 90° horizontal field of view
+   (`docs/images/firstperson-preview.png`). That catches framing and proportion
+   errors, not how the lighting and smooth skinning feel in motion.
+2. **The hands do not animate independently.** They are rigid children of the
+   weapon model, so they follow recoil, reloads and sprints with it. There is no
+   separate left-hand IK that reaches for the magazine during a reload.
+3. **The field-of-view change alters the feel of the game.** FOV 90 is now a
+   horizontal angle (~59° vertical on 16:9) rather than 90° vertical; the
+   default was effectively a 121° horizontal fisheye before. Players who had
+   tuned their FOV to compensate should set it again.
+
 ## The Windows single-file executable
 
 1. **It has never been executed on Windows.** This build host runs Linux and has

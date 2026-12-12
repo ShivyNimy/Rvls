@@ -1,6 +1,31 @@
 # FRAGLINE — updates
 
-## Release notes — 1.2.0
+## Release notes — 1.2.1
+
+* **The weapon no longer floats.** Every weapon now has gloved hands: the
+  strong hand wraps the pistol grip, the support hand holds the fore-end (or
+  cups the grip on the pistols), with a cuff and wrist so the pose reads as
+  held rather than hovering. The resting hip pose also gained a few degrees of
+  yaw, pitch and roll, so you see the side of the receiver instead of a barrel
+  pointing dead away from you.
+* **Field of view means what players think it means.** The setting was fed to
+  three.js as a *vertical* angle, so the default "90" was 90° vertical —
+  roughly 121° horizontal, a fisheye that shrank the view model into the
+  corner. It is now a horizontal field of view, converted through the aspect
+  ratio (90 → ~59° vertical on 16:9). The view model was repositioned to match.
+* **Choose your map.** The play page has a map row: *Any map* (the lobby votes,
+  as before) or a specific map. Pick one and the match starts on it directly —
+  no vote screen, no waiting. If two players pick different maps, the vote runs
+  with both choices on the ballot, so nobody's pick is silently dropped. The
+  private-match panel also has a map selector now instead of always using a
+  random one.
+* New offline preview renderer output: `docs/images/firstperson-preview.png`
+  shows every weapon at the in-game hip pose through the same 90° horizontal
+  field of view, which is how the framing above was checked without a browser.
+
+Version 1.2.1; protocol and save data are unchanged.
+
+## Previous release — 1.2.0
 
 * **Play with friends.** The play page now has a friends hub: it lists your
   friends with live presence ("in the menu", "in a private match — Spire"), lets

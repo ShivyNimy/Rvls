@@ -396,11 +396,15 @@ function startReload(room, p) {
 }
 
 // ---------------- matchmaking ----------------
-function enqueue(session, mode) {
+function enqueue(session, mode, mapPick = null) {
   if (!queues.has(mode)) queues.set(mode, []);
   const q = queues.get(mode);
   if (!q.includes(session)) q.push(session);
   session.queuedMode = mode;
+  // Optional map choice: when every human in the queue picked the same map we
+  // start it directly (no vote). Anything else falls back to the vote, with
+  // the picked maps offered first.
+  session.mapPick = mapPick && MAP_LIST.some(m => m.id === mapPick) ? mapPick : null;
   send(session.ws, { t: 'queueStatus', mode, position: q.length });
   tryStartMatch(mode);
 }
@@ -426,7 +430,16 @@ function tryStartMatch(mode) {
   // take up to total humans
   const taken = humans.slice(0, total);
   for (const s of taken) { q.splice(q.indexOf(s), 1); s.queuedMode = null; }
-  beginMatch(mode, taken);
+  // An explicit map choice wins outright when everyone agrees (the common case
+  // is a solo player against bots). Mixed picks go to a vote instead.
+  const picks = taken.map(s => s.mapPick).filter(Boolean);
+  const agreed = picks.length === taken.length && picks.every(p => p === picks[0]) ? picks[0] : null;
+  if (agreed) {
+    for (const s of taken) s.mapPick = null;
+    startMatch(mode, taken, agreed);
+    return;
+  }
+  beginMatch(mode, taken, picks);
 }
 
 
@@ -436,9 +449,13 @@ const pendingVotes = new Map(); // roomKey -> vote
 let voteSeq = 0;
 const voteWindowMs = () => runtime.voteMs;
 
-function beginMatch(mode, humans) {
+function beginMatch(mode, humans, picks = []) {
   if (humans.length === 0) return;
-  const options = [...MAP_LIST].sort(() => Math.random() - 0.5).slice(0, Math.min(3, MAP_LIST.length));
+  // Everyone's own choice is always on the ballot; the rest of the slots are
+  // filled at random so the vote still has alternatives.
+  const wanted = [...new Set(picks)].map(id => MAP_LIST.find(m => m.id === id)).filter(Boolean);
+  const rest = [...MAP_LIST].filter(m => !wanted.includes(m)).sort(() => Math.random() - 0.5);
+  const options = [...wanted, ...rest].slice(0, Math.min(3, MAP_LIST.length));
   const vote = {
     id: 'v' + (++voteSeq), mode, humans, options,
     votes: new Map(), // session -> mapId
@@ -483,7 +500,7 @@ function resolveVote(vote) {
   if (lead > 0) pool = [...counts.entries()].filter(([, c]) => c === lead).map(([mid]) => mid);
   const chosen = pool[Math.floor(Math.random() * pool.length)];
   const humans = vote.humans.filter(s => s.ws.readyState === 1 && !s.room);
-  for (const s of humans) { s.voteId = null; if (s.queuedMode) s.queuedMode = null; }
+  for (const s of humans) { s.voteId = null; s.mapPick = null; if (s.queuedMode) s.queuedMode = null; }
   if (humans.length === 0) return;
   startMatch(vote.mode, humans, chosen);
 }
@@ -661,10 +678,10 @@ wss.on('connection', (ws) => {
         // party: queue whole party
         if (session.party) {
           const party = parties.get(session.party);
-          if (party) for (const m of party.members) if (m.ws.readyState === 1 && !m.room) { m.queuedAt = Date.now(); enqueue(m, msg.mode); }
+          if (party) for (const m of party.members) if (m.ws.readyState === 1 && !m.room) { m.queuedAt = Date.now(); enqueue(m, msg.mode, msg.map); }
           break;
         }
-        enqueue(session, msg.mode);
+        enqueue(session, msg.mode, msg.map);
         break;
       }
       case 'createPrivate': {

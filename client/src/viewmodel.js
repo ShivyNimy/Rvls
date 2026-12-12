@@ -420,12 +420,148 @@ const BUILDERS = {
  * @param {string} weaponId one of the keys in shared/weapons.js
  * @param {number} skinColor tint for the inlay plates
  */
+
+// ---------------- first-person arms ----------------
+// A weapon alone in the corner of the screen reads as a floating prop. These
+// are procedural gloved hands and sleeves that actually hold it: one hand on
+// the pistol grip, one on the handguard (or cupping the grip on a pistol).
+export const HAND_ANCHORS = {
+  // grip hand sits on the pistol grip; support hand on the fore-end.
+  // local units, weapon space (barrel points down -Z)
+  vk7: { grip: [0, -0.094, 0.032], fore: [0.002, -0.022, -0.30], style: 'rifle' },
+  wasp9: { grip: [0, -0.086, 0.052], fore: [0.002, -0.018, -0.245], style: 'rifle' },
+  mule12: { grip: [0, -0.094, 0.062], fore: [0.002, 0.0, -0.28], style: 'rifle' },
+  longbow: { grip: [0, -0.07, 0.05], fore: [0.002, -0.03, -0.26], style: 'rifle' },
+  p9: { grip: [0, -0.078, 0.036], fore: [0.006, -0.088, 0.006], style: 'pistol' },
+  hornet: { grip: [0, -0.066, 0.058], fore: [0.006, -0.076, 0.024], style: 'pistol' },
+  knife: { grip: [0, -0.004, 0.07], fore: null, style: 'blade' },
+};
+
+const mGlove = () => lib().get('rubber', { color: lift(0x3c434c, 0.22), repeat: 1, ao: false });
+const mGloveDark = () => lib().get('rubber', { color: lift(0x15171c, 0.09), repeat: 1, ao: false });
+const mKnuckle = () => lib().get('gunmetal', { color: lift(0x5b636e, 0.34), repeat: 1, ao: false, roughness: 1.3 });
+const mSleeve = () => lib().get('plastic', { color: lift(0x1d222a, 0.13), repeat: 1, ao: false, roughness: 1.5 });
+const mCuff = () => lib().get('rubber', { color: lift(0x0f1116, 0.07), repeat: 1, ao: false });
+
+// One hand wrapping a grip. `fingers` decides which way the fingers curl:
+// downward around a horizontal fore-end, or forward around a vertical grip.
+function buildHand({ style, mirror = false }) {
+  const h = new THREE.Group();
+  const glove = mGlove();
+  const dark = mGloveDark();
+  const knuckle = mKnuckle();
+  const side = mirror ? -1 : 1;
+
+  // palm: a little wider than the grip so it reads at a glance
+  h.add(box(0.055, 0.072, 0.052, glove, 0, 0.002, 0.004));
+  // back of the hand, facing the player (the part actually on camera)
+  h.add(box(0.05, 0.058, 0.016, glove, 0, 0.006, -0.028));
+  h.add(box(0.046, 0.014, 0.01, knuckle, 0, 0.028, -0.035));      // knuckle ridge
+  h.add(box(0.012, 0.03, 0.008, knuckle, side * 0.019, 0.012, -0.034)); // index knuckle
+
+  if (style === 'pistol') {
+    // fingers wrap around the front strap
+    for (let i = 0; i < 3; i++) {
+      const y = -0.014 - i * 0.019;
+      h.add(box(0.05, 0.017, 0.042, glove, 0, y, 0.03));
+      h.add(box(0.044, 0.014, 0.016, dark, 0, y - 0.004, 0.056));
+    }
+    // thumb laid along the frame
+    h.add(box(0.016, 0.052, 0.02, glove, side * 0.026, 0.004, 0.008));
+  } else {
+    // fingers curl down and around a horizontal fore-end
+    for (let i = 0; i < 4; i++) {
+      const z = -0.024 + i * 0.016;
+      h.add(box(0.052, 0.017, 0.017, glove, 0, -0.03, z));
+      h.add(box(0.046, 0.013, 0.014, dark, 0, -0.045, z));
+    }
+    // thumb hooks over the top
+    h.add(box(0.018, 0.018, 0.05, glove, side * 0.027, 0.012, -0.002));
+  }
+  return h;
+}
+
+// Short cuff at the wrist. Long forearms look like planks in first person —
+// the sleeves are what fill the corner of the screen in a bad viewmodel — so
+// the hands carry the pose and the cuff only suggests where the arm goes.
+function buildCuff(dir, len = 0.075) {
+  const g = new THREE.Group();
+  const axis = new THREE.Vector3(...dir).normalize();
+  const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis);
+  const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.031, 0.036, len, 12), mCuff());
+  cuff.position.copy(axis.clone().multiplyScalar(len / 2 - 0.004));
+  cuff.quaternion.copy(quat);
+  g.add(cuff);
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.033, 0.033, 0.012, 12), mSleeve());
+  band.position.copy(axis.clone().multiplyScalar(len - 0.01));
+  band.quaternion.copy(quat);
+  g.add(band);
+  const wrist = new THREE.Mesh(new THREE.SphereGeometry(0.029, 10, 8), mGlove());
+  g.add(wrist);
+  return g;
+}
+
+// kept for callers that want a full forearm (unused by the view model)
+function buildArm(dir, len) {
+  const g = new THREE.Group();
+  const axis = new THREE.Vector3(...dir).normalize();
+  const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis);
+  // A forearm is ~7 cm across; anything thicker fills the screen because the
+  // sleeve is the nearest thing to the camera in the whole frame.
+  const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.034, len, 12, 1, false), mSleeve());
+  sleeve.position.copy(axis.clone().multiplyScalar(len / 2));
+  sleeve.quaternion.copy(quat);
+  g.add(sleeve);
+  // rolled cuff at the wrist
+  const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.030, 0.029, 0.026, 12), mCuff());
+  cuff.position.copy(axis.clone().multiplyScalar(0.014));
+  cuff.quaternion.copy(quat);
+  g.add(cuff);
+  // wrist joint
+  const wrist = new THREE.Mesh(new THREE.SphereGeometry(0.029, 10, 8), mGlove());
+  wrist.position.copy(axis.clone().multiplyScalar(-0.002));
+  g.add(wrist);
+  return g;
+}
+
+// Attach both hands (and the arms behind them) to a weapon model group.
+function attachHands(group, weaponId) {
+  const cfg = HAND_ANCHORS[weaponId];
+  if (!cfg) return;
+  const arms = new THREE.Group();
+  arms.name = 'hands';
+
+  const grip = new THREE.Group();
+  grip.position.set(...cfg.grip);
+  const right = buildHand({ style: cfg.style });
+  // the strong hand comes from the lower right, past the bottom of the frame
+  grip.add(buildCuff([0.55, -1.25, 0.16]));
+  grip.add(right);
+  arms.add(grip);
+
+  if (cfg.fore) {
+    const fore = new THREE.Group();
+    fore.position.set(...cfg.fore);
+    const left = buildHand({ style: cfg.style === 'pistol' ? 'pistol' : 'rifle', mirror: true });
+    if (cfg.style === 'pistol') left.position.set(0, -0.012, -0.028);
+    fore.add(buildCuff([-0.42, -1.30, 0.16]));
+    fore.add(left);
+    arms.add(fore);
+  }
+
+  group.add(arms);
+  group.traverse((o) => {
+    if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; if (o.material) o.material.fog = false; }
+  });
+}
+
 export function buildWeaponModel(weaponId, skinColor) {
   const build = BUILDERS[weaponId] || buildVk7;
   // The models are authored at true scale; trim them slightly and push them
   // forward so the stock never intrudes into the near plane.
   const g = new THREE.Group();
   const model = build(skinColor ?? 0x6f8fb0);
+  attachHands(model, weaponId);
   model.scale.setScalar(0.9);
   model.position.z -= 0.06;
   g.add(model);

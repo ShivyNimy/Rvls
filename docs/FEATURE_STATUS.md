@@ -93,8 +93,10 @@ Statuses: **NOT STARTED** · **IN DEVELOPMENT** · **IMPLEMENTED** · **TESTING*
 |---|---|---|
 | Real-time sync (20 Hz snapshots) | VERIFIED | `e2e` suite |
 | Matchmaking + bot backfill | VERIFIED | queue loop fixed; `bots` suite |
+| Map choice at queue time (no vote when you pick) | VERIFIED | `queue {map}` honoured by matchmaking; `voting` suite (immediate start, mixed picks go to a ballot) |
 | Party system | VERIFIED | `friends` suite (create, invite, join, leave, cohesion in matchmaking) |
 | Private matches with codes | VERIFIED | `private` suite (create, join, full, invalid) |
+| Private match map selection | VERIFIED | `private-map` selector; `client-ui` suite sends it, `private` suite honours it |
 | Latency handling | IMPLEMENTED | snapshot interpolation + client prediction; needs real-network test |
 | Reconnection | IMPLEMENTED | client retries and rejoins on socket loss; drop-out still removes the player |
 | Live friends list (presence, status, joinable) | VERIFIED | `friendsStatus` + `friends` suite |

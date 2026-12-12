@@ -45,6 +45,14 @@ const STATES = {
   reload:   { priority: 8, dur: a => a.reload },
 };
 
+// Resting hip presentation: a few degrees of yaw toward screen centre, a
+// touch of pitch and roll. Overridable per weapon with `anim.hipRot`.
+const DEFAULT_HIP_ROT = [0.02, 0.075, 0.045];
+export function hipRotation(anim) {
+  const r = anim && anim.hipRot;
+  return Array.isArray(r) && r.length === 3 ? r : DEFAULT_HIP_ROT;
+}
+
 export class Animator {
   constructor(rig, onEvent) {
     this.rig = rig; // THREE.Group (weapon view model root)
@@ -72,7 +80,7 @@ export class Animator {
     this.state = 'idle'; this.stateTime = 0;
     this.adsBlend = 0;
     this.pose.p.set(...this.anim.hipPos);
-    this.pose.r.set(0, 0, 0);
+    this.pose.r.set(...hipRotation(this.anim));
   }
 
   // Request a state. Returns false if a higher-priority state blocks it.
@@ -116,7 +124,13 @@ export class Animator {
     switch (name) {
       case 'idle': case 'adsIdle': {
         const k = ctx.ads; // 0..1
-        return { p: [hip[0] + (ads[0] - hip[0]) * k, hip[1] + (ads[1] - hip[1]) * k, hip[2] + (ads[2] - hip[2]) * k], r: [0, 0, 0] };
+        // Straight-back at rest looks like a prop hanging in the corner; a
+        // small yaw/pitch presents the receiver's side and reads as held.
+        const hr = hipRotation(a);
+        return {
+          p: [hip[0] + (ads[0] - hip[0]) * k, hip[1] + (ads[1] - hip[1]) * k, hip[2] + (ads[2] - hip[2]) * k],
+          r: [hr[0] * (1 - k), hr[1] * (1 - k), hr[2] * (1 - k)],
+        };
       }
       case 'sprint': {
         const s = a.sprintRot;

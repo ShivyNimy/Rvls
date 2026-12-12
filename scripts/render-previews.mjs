@@ -14,6 +14,7 @@ import { writeFileSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { buildWeaponModel } from '../client/src/viewmodel.js';
+import { hipRotation } from '../client/src/animator.js';
 import { generateSurface, SURFACE_KINDS } from '../client/src/materials.js';
 import { WEAPONS } from '../shared/weapons.js';
 
@@ -170,6 +171,125 @@ function renderWeapons() {
   writePng(join(OUT, 'weapons-preview.png'), W, H, out);
 }
 
+
+// ---- first-person render (what the player actually sees) ----
+// Places each weapon where the animator puts it in hip pose and renders it
+// through a 16:9 perspective camera, so hands, framing and the near-plane
+// clip can be judged without a browser.
+function renderFirstPerson() {
+  const CELL_W = 480, CELL_H = 270, COLS = 2, SS = 2;
+  const ids = Object.keys(WEAPONS);
+  const rows = Math.ceil(ids.length / COLS);
+  const W = CELL_W * COLS, H = CELL_H * rows;
+  const SW = W * SS, SH = H * SS;
+  const buf = new Float32Array(SW * SH * 3).fill(0.09);
+  const zbuf = new Float32Array(SW * SH).fill(Infinity);
+  // the game's setting is horizontal; three.js wants vertical
+  const hFov = 90, aspect = CELL_W / CELL_H;
+  const vFov = 2 * Math.atan(Math.tan((hFov * Math.PI) / 360) / aspect);
+  const focal = (CELL_H / 2) / Math.tan(vFov / 2);   // vertical FOV ⇒ height
+  const light = new THREE.Vector3(0.35, 0.8, 0.55).normalize();
+
+  ids.forEach((id, index) => {
+    const col = index % COLS, row = Math.floor(index / COLS);
+    const ox = col * CELL_W, oy = row * CELL_H;
+    const group = buildWeaponModel(id, 0x7fb0d0);
+    const hip = WEAPONS[id].anim.hipPos;
+    const rot = hipRotation(WEAPONS[id].anim);
+    group.position.set(hip[0], hip[1], hip[2]);
+    group.rotation.set(rot[0], rot[1], rot[2]);
+    group.updateMatrixWorld(true);
+
+    const tris = [];
+    group.traverse((o) => {
+      if (!o.isMesh) return;
+      const pos = o.geometry.attributes.position;
+      const idx = o.geometry.index;
+      const color = o.material.color ? o.material.color.clone() : new THREE.Color(0x888888);
+      const metal = o.material.metalness ?? 0.5;
+      const count = idx ? idx.count : pos.count;
+      const v = new THREE.Vector3();
+      for (let i = 0; i < count; i += 3) {
+        const tri = [];
+        for (let k = 0; k < 3; k++) {
+          const vi = idx ? idx.getX(i + k) : i + k;
+          v.fromBufferAttribute(pos, vi).applyMatrix4(o.matrixWorld);
+          tri.push([v.x, v.y, v.z]);
+        }
+        tris.push({ tri, color, metal });
+      }
+    });
+
+    for (const t of tris) {
+      const pt = t.tri.map((p) => {
+        const z = -p[2];                 // camera looks down -Z
+        if (z <= 0.02) return null;
+        return [(p[0] / z) * focal + CELL_W / 2 + ox, -(p[1] / z) * focal + CELL_H / 2 + oy, z];
+      });
+      if (pt.some((p) => p === null)) continue;
+      const wa = new THREE.Vector3(...t.tri[0]);
+      const wb = new THREE.Vector3(...t.tri[1]);
+      const wc = new THREE.Vector3(...t.tri[2]);
+      const n = new THREE.Vector3().subVectors(wb, wa).cross(new THREE.Vector3().subVectors(wc, wa)).normalize();
+      // light from the view direction plus a key from the upper left
+      const lambert = Math.max(0, n.dot(light) * 0.7 + Math.abs(n.z) * 0.45);
+      const spec = Math.pow(lambert, 26) * (0.25 + t.metal * 0.9);
+      const shade = 0.2 + lambert * 0.85;
+      const col3 = [
+        Math.min(1, t.color.r * shade + spec),
+        Math.min(1, t.color.g * shade + spec * 0.97),
+        Math.min(1, t.color.b * shade + spec * 0.92),
+      ];
+      const pa = [pt[0][0] * SS, pt[0][1] * SS, pt[0][2]];
+      const pb = [pt[1][0] * SS, pt[1][1] * SS, pt[1][2]];
+      const pc = [pt[2][0] * SS, pt[2][1] * SS, pt[2][2]];
+      const area = (pb[0] - pa[0]) * (pc[1] - pa[1]) - (pc[0] - pa[0]) * (pb[1] - pa[1]);
+      if (Math.abs(area) < 1e-9) continue;
+      // clip to this cell so a long arm cannot spill into the next weapon
+      const minX = Math.max(ox * SS, Math.floor(Math.min(pa[0], pb[0], pc[0])));
+      const maxX = Math.min((ox + CELL_W) * SS - 1, Math.ceil(Math.max(pa[0], pb[0], pc[0])));
+      const minY = Math.max(oy * SS, Math.floor(Math.min(pa[1], pb[1], pc[1])));
+      const maxY = Math.min((oy + CELL_H) * SS - 1, Math.ceil(Math.max(pa[1], pb[1], pc[1])));
+      for (let y = minY; y <= maxY; y++) {
+        for (let x = minX; x <= maxX; x++) {
+          const px = x + 0.5, py = y + 0.5;
+          const w0 = ((pb[0] - px) * (pc[1] - py) - (pc[0] - px) * (pb[1] - py)) / area;
+          const w1 = ((pc[0] - px) * (pa[1] - py) - (pa[0] - px) * (pc[1] - py)) / area;
+          const w2 = 1 - w0 - w1;
+          if (w0 < 0 || w1 < 0 || w2 < 0) continue;
+          const depth = w0 * pa[2] + w1 * pb[2] + w2 * pc[2];
+          const o = y * SW + x;
+          if (depth < zbuf[o]) {
+            zbuf[o] = depth;
+            buf[o * 3] = col3[0]; buf[o * 3 + 1] = col3[1]; buf[o * 3 + 2] = col3[2];
+          }
+        }
+      }
+    }
+  });
+
+  const out = Buffer.alloc(W * H * 4, 255);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      let r = 0, g = 0, b = 0;
+      for (let sy = 0; sy < SS; sy++) {
+        for (let sx = 0; sx < SS; sx++) {
+          const o = ((y * SS + sy) * SW + (x * SS + sx)) * 3;
+          r += buf[o]; g += buf[o + 1]; b += buf[o + 2];
+        }
+      }
+      const n = SS * SS;
+      const o = (y * W + x) * 4;
+      out[o] = Math.round(Math.pow(r / n, 1 / 2.2) * 255);
+      out[o + 1] = Math.round(Math.pow(g / n, 1 / 2.2) * 255);
+      out[o + 2] = Math.round(Math.pow(b / n, 1 / 2.2) * 255);
+      out[o + 3] = 255;
+    }
+  }
+  console.log('first person (90° horizontal FOV, hip pose):');
+  writePng(join(OUT, 'firstperson-preview.png'), W, H, out);
+}
+
 // ---- material sheet render (albedo | normal, per surface) ----
 function renderMaterials() {
   const S = 160, COLS = 3, kinds = SURFACE_KINDS;
@@ -195,4 +315,5 @@ function renderMaterials() {
 }
 
 renderWeapons();
+renderFirstPerson();
 renderMaterials();
