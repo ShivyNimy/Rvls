@@ -10,7 +10,7 @@ npm test
 PASS static · physics · maps · client-ui · platform · e2e · voting · private
 PASS friends · loadouts · progression · matchflow · bots · graphics2
 PASS exe · security · package
-ALL SUITES PASSED           17 suites · 734 checks · 0 failures · ~150 s
+ALL SUITES PASSED           17 suites · 750 checks · 0 failures · ~114 s
 ```
 
 Every check runs against real code: the real `index.html` in jsdom, the real
@@ -34,7 +34,7 @@ exists. Nothing below is a mock of a system that does not exist.
 | `progression.mjs` | 12 | XP, levels, credits, achievements, daily reward |
 | `matchflow.mjs` | 19 | round end, rematch, leave, results |
 | `bots.mjs` | 11 | bot fill, behaviour, scoring |
-| `graphics2.mjs` | 173 | procedural surfaces (detail/determinism/tiling/ORM/normals), material library caching and quality ladder, baked vertex AO, sky + IBL degradation, shadow frustum fitting, per-map art data, character posing, effects lifetimes, bloom/ACES chain, all 7 weapon models, and static wiring of every new setting |
+| `graphics2.mjs` | 189 | procedural surfaces (detail/determinism/tiling/ORM/normals), material library caching and quality ladder, baked vertex AO, sky + IBL degradation, shadow frustum fitting, per-map art data, character posing, effects lifetimes, bloom/ACES chain, all 7 weapon models, and static wiring of every new setting |
 | **`exe.mjs`** | 31 | single-file executable payload (contents, determinism, no player data), embedded entry script (built-ins only, traversal guard, hand-over), SEA builder wiring, and — when built — PE headers, injected blob identity and payload extraction of the Windows `.exe` |
 | `security.mjs` | 23 | auth, payload hardening (`null`/array/string), client cannot set currency, dev allowlist |
 | **`package.mjs`** | 155 | PWA manifest + icon dimensions, service worker, launcher wiring, all static routes, `.deb` metadata/contents, desktop entry, tarball, macOS bundle, Windows package, Android/iOS project config, no committed keystores |

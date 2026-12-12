@@ -199,6 +199,9 @@ Statuses: **NOT STARTED** · **IN DEVELOPMENT** · **IMPLEMENTED** · **TESTING*
 ## Security
 | Feature | Status | Evidence |
 |---|---|---|
+| View model readable in the dark (self-lit floor, no near-black albedo) | VERIFIED | `graphics2` suite scans every material of all 7 weapons; `docs/images/firstperson-night-preview.png` renders under the game's own light rig |
+| Test suites cannot touch the player database | VERIFIED | `test/run-all.mjs` starts its own server on :3123 with a temp data dir; player DB unchanged (7 accounts) after a full 750-check run |
+| Leaderboard without test accounts | VERIFIED | 730 leaked accounts purged; `scripts/purge-test-accounts.mjs` (dry run + `--apply`) |
 | Typing in text fields is never captured by game bindings | VERIFIED | `client-ui` suite: `r`/`1`/`2`/`F`/`Space` typed into the username field fire no action and are not prevented; focus releases held keys |
 | Account creation with a password | VERIFIED | `register` message → `DB.registerUser`; `security` suite (create, sign in, duplicate refused, validation) and `client-ui` (tab, payload, tab-switch recovery) |
 | scrypt password hashing, salted | VERIFIED | `server/db.js`; password login refused on guest accounts |

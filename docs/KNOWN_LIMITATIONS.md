@@ -197,3 +197,13 @@ corresponding claim was verified (see `docs/TESTING_REPORT.md`).
     boot-to-menu path is unverified at runtime.
 28. No live service-worker update swap, no `apt` upgrade of a real install, no
     app-store update flow, no multi-device sync test.
+
+## First-person arms (1.2.4)
+
+The hands and arms are built from primitives (boxes, cylinders, spheres) — no
+skeletal mesh, no animation of individual fingers. They read as gloved hands
+gripping the weapon at gameplay distance, but a close look shows the finger
+segments as separate blocks, and the support arm is a short sleeve stub rather
+than a full forearm. Judged only through the software rasteriser
+(`scripts/render-previews.mjs`): there is no GPU browser in the build
+environment, so the in-engine result has not been seen directly.

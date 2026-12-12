@@ -6,7 +6,7 @@
 // ============================================================
 
 export const APP_NAME = 'FRAGLINE';
-export const APP_VERSION = '1.2.3';
+export const APP_VERSION = '1.2.4';
 export const PROTOCOL_VERSION = 1;           // bump when client/server messages change incompatibly
 export const MIN_CLIENT_VERSION = '1.1.0';   // older clients are warned, not blocked
 export const DATA_VERSION = 2;               // db.json schema version
@@ -14,6 +14,15 @@ export const DATA_VERSION = 2;               // db.json schema version
 export const RELEASE_CHANNEL = 'stable';
 
 export const RELEASE_NOTES = [
+  {
+    version: '1.2.4',
+    date: '2026-12-12',
+    highlights: [
+      'The weapon no longer turns into a black silhouette on a dark map — every surface carries a self-lit floor, so the gun and the gloves read whatever the sun is doing',
+      'Real arms behind the gloves: solid sleeves leaving the bottom of the frame instead of detached rods, plus a solid stock instead of a wire coat hanger',
+      'No more fake players on the leaderboard: the test suites now run against their own throwaway server and database',
+    ],
+  },
   {
     version: '1.2.3',
     date: '2026-12-12',

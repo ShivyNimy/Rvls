@@ -2,8 +2,13 @@
 import { spawnSync, spawn } from 'node:child_process';
 import net from 'node:net';
 
-// Is a server already listening on 3000? If not, start one with a short
-// map-vote window so the suites run quickly, and shut it down afterwards.
+// The suites create hundreds of accounts, matches and parties. They must never
+// touch the player database in ~/.local/share/fragline, so this runner always
+// starts its OWN server on a spare port with a throwaway data directory.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
 function portOpen(port) {
   return new Promise((resolve) => {
     const sock = net.connect({ port, host: '127.0.0.1' });
@@ -14,30 +19,41 @@ function portOpen(port) {
   });
 }
 
-let server = null;
-if (await portOpen(3000)) {
-  console.log('note: reusing the server already listening on :3000.');
-  console.log('      dev-only checks need it started with FRAGLINE_DEV_USERS=devtest.');
-} else {
-  console.log('starting test server…');
-  server = spawn(process.execPath, ['server/index.js'], {
-    env: { ...process.env, PORT: '3000', FRAGLINE_VOTE_MS: '1200', FRAGLINE_DEV_USERS: 'devtest' },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  server.stderr.on('data', (d) => process.stderr.write(d));
-  for (let i = 0; i < 50; i++) {
-    await new Promise(r => setTimeout(r, 100));
-    if (await portOpen(3000)) break;
-  }
-  if (await portOpen(3000)) {
-  console.log('note: reusing the server already listening on :3000.');
-  console.log('      dev-only checks need it started with FRAGLINE_DEV_USERS=devtest.');
-} else {
-    console.error('test server failed to start');
-    process.exit(1);
-  }
+const TEST_PORT = Number(process.env.FRAGLINE_TEST_PORT || 3123);
+if (await portOpen(TEST_PORT)) {
+  console.error(`port ${TEST_PORT} is already in use — stop that server or set FRAGLINE_TEST_PORT`);
+  process.exit(1);
 }
-const shutdown = () => { if (server) server.kill('SIGTERM'); };
+
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fragline-test-'));
+console.log(`starting test server on :${TEST_PORT} (data in ${dataDir})`);
+const server = spawn(process.execPath, ['server/index.js'], {
+  env: {
+    ...process.env,
+    PORT: String(TEST_PORT),
+    FRAGLINE_DATA_DIR: dataDir,
+    FRAGLINE_VOTE_MS: '1200',
+    FRAGLINE_DEV_USERS: 'devtest',
+  },
+  stdio: ['ignore', 'pipe', 'pipe'],
+});
+server.stderr.on('data', (d) => process.stderr.write(d));
+for (let i = 0; i < 80; i++) {
+  await new Promise(r => setTimeout(r, 100));
+  if (await portOpen(TEST_PORT)) break;
+}
+if (!(await portOpen(TEST_PORT))) {
+  console.error('test server failed to start');
+  process.exit(1);
+}
+// every suite talks to this server, not to whatever the player has open
+process.env.FRAGLINE_WS = `ws://127.0.0.1:${TEST_PORT}`;
+process.env.FRAGLINE_TEST_URL = `http://127.0.0.1:${TEST_PORT}`;
+
+const shutdown = () => {
+  if (server) server.kill('SIGTERM');
+  fs.rmSync(dataDir, { recursive: true, force: true });
+};
 process.on('exit', shutdown);
 process.on('SIGINT', () => { shutdown(); process.exit(130); });
 

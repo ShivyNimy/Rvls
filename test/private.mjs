@@ -1,6 +1,6 @@
 // FRAGLINE private match test
 import WebSocket from 'ws';
-const URL = 'ws://localhost:3000';
+const URL = process.env.FRAGLINE_WS || 'ws://localhost:3000';
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let failures = 0;
 const check = (n, c) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${n}`); if (!c) failures++; };

@@ -176,19 +176,26 @@ function renderWeapons() {
 // Places each weapon where the animator puts it in hip pose and renders it
 // through a 16:9 perspective camera, so hands, framing and the near-plane
 // clip can be judged without a browser.
-function renderFirstPerson() {
-  const CELL_W = 480, CELL_H = 270, COLS = 2, SS = 2;
-  const ids = Object.keys(WEAPONS);
+// `dim` reproduces the *in-game* light rig instead of a studio setup: a weak
+// ambient, one lamp riding the camera (main.js: DirectionalLight 0.6 at
+// 0.6,1.0,0.8) and the material's own emissive floor. That is what the player
+// actually sees on a dusk map, and the only honest way to judge whether the
+// weapon reads or turns into a black cut-out.
+function renderFirstPerson({ dim = false, file = 'firstperson-preview.png', only = null, cell = [480, 270], cols = 2 } = {}) {
+  const [CELL_W, CELL_H] = cell, COLS = cols, SS = 2;
+  const ids = only ? [only] : Object.keys(WEAPONS);
   const rows = Math.ceil(ids.length / COLS);
   const W = CELL_W * COLS, H = CELL_H * rows;
   const SW = W * SS, SH = H * SS;
-  const buf = new Float32Array(SW * SH * 3).fill(0.09);
+  const buf = new Float32Array(SW * SH * 3).fill(dim ? 0.05 : 0.09);
   const zbuf = new Float32Array(SW * SH).fill(Infinity);
   // the game's setting is horizontal; three.js wants vertical
   const hFov = 90, aspect = CELL_W / CELL_H;
   const vFov = 2 * Math.atan(Math.tan((hFov * Math.PI) / 360) / aspect);
   const focal = (CELL_H / 2) / Math.tan(vFov / 2);   // vertical FOV ⇒ height
-  const light = new THREE.Vector3(0.35, 0.8, 0.55).normalize();
+  // studio: key from the upper left. game: the camera lamp sits at (0.6,1,0.8)
+  const light = (dim ? new THREE.Vector3(0.6, 1.0, 0.8) : new THREE.Vector3(0.35, 0.8, 0.55)).normalize();
+  const keyGain = dim ? 0.62 : 0.7;
 
   ids.forEach((id, index) => {
     const col = index % COLS, row = Math.floor(index / COLS);
@@ -207,6 +214,8 @@ function renderFirstPerson() {
       const idx = o.geometry.index;
       const color = o.material.color ? o.material.color.clone() : new THREE.Color(0x888888);
       const metal = o.material.metalness ?? 0.5;
+      const emis = (o.material.emissive ? o.material.emissive.clone() : new THREE.Color(0x000000))
+        .multiplyScalar(o.material.emissiveIntensity ?? 1);
       const count = idx ? idx.count : pos.count;
       const v = new THREE.Vector3();
       for (let i = 0; i < count; i += 3) {
@@ -216,7 +225,7 @@ function renderFirstPerson() {
           v.fromBufferAttribute(pos, vi).applyMatrix4(o.matrixWorld);
           tri.push([v.x, v.y, v.z]);
         }
-        tris.push({ tri, color, metal });
+        tris.push({ tri, color, metal, emis });
       }
     });
 
@@ -232,13 +241,13 @@ function renderFirstPerson() {
       const wc = new THREE.Vector3(...t.tri[2]);
       const n = new THREE.Vector3().subVectors(wb, wa).cross(new THREE.Vector3().subVectors(wc, wa)).normalize();
       // light from the view direction plus a key from the upper left
-      const lambert = Math.max(0, n.dot(light) * 0.7 + Math.abs(n.z) * 0.45);
-      const spec = Math.pow(lambert, 26) * (0.25 + t.metal * 0.9);
-      const shade = 0.2 + lambert * 0.85;
+      const lambert = Math.max(0, n.dot(light) * keyGain + Math.abs(n.z) * (dim ? 0.30 : 0.45));
+      const spec = Math.pow(lambert, 26) * (0.25 + t.metal * 0.9) * (dim ? 0.5 : 1);
+      const shade = (dim ? 0.12 : 0.2) + lambert * (dim ? 0.95 : 0.85);
       const col3 = [
-        Math.min(1, t.color.r * shade + spec),
-        Math.min(1, t.color.g * shade + spec * 0.97),
-        Math.min(1, t.color.b * shade + spec * 0.92),
+        Math.min(1, t.color.r * shade + t.emis.r + spec),
+        Math.min(1, t.color.g * shade + t.emis.g + spec * 0.97),
+        Math.min(1, t.color.b * shade + t.emis.b + spec * 0.92),
       ];
       const pa = [pt[0][0] * SS, pt[0][1] * SS, pt[0][2]];
       const pb = [pt[1][0] * SS, pt[1][1] * SS, pt[1][2]];
@@ -286,8 +295,8 @@ function renderFirstPerson() {
       out[o + 3] = 255;
     }
   }
-  console.log('first person (90° horizontal FOV, hip pose):');
-  writePng(join(OUT, 'firstperson-preview.png'), W, H, out);
+  console.log(`first person (90° horizontal FOV, hip pose, ${dim ? 'in-game dusk light' : 'studio light'}):`);
+  writePng(join(OUT, file), W, H, out);
 }
 
 // ---- material sheet render (albedo | normal, per surface) ----
@@ -315,5 +324,13 @@ function renderMaterials() {
 }
 
 renderWeapons();
-renderFirstPerson();
+renderFirstPerson({ dim: false, file: 'firstperson-preview.png' });
+renderFirstPerson({ dim: true, file: 'firstperson-night-preview.png' });
+// a big close-up of one weapon, lit like the game, for reviewing the hands
+const solo = process.argv.indexOf('--solo');
+if (solo > 0 && process.argv[solo + 1]) {
+  const id = process.argv[solo + 1];
+  if (!WEAPONS[id]) { console.error(`unknown weapon ${id}`); process.exit(1); }
+  renderFirstPerson({ dim: true, only: id, cell: [1440, 810], cols: 1, file: `firstperson-${id}.png` });
+}
 renderMaterials();

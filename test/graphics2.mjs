@@ -367,6 +367,39 @@ for (const id of weaponIds) {
   const big = handBox ? (handBox.max.y - handBox.min.y) : 0;
   check(`${id}: hands are scaled like hands (${big.toFixed(2)} tall)`, big > 0.05 && big < 0.6);
 }
+// ---- the view model must stay readable in the dark (1.2.4) ----
+// A dusk map used to turn the whole weapon into a black silhouette: every
+// surface must carry both a usable albedo and a self-lit floor, so shading can
+// never take it below "readable" no matter where the sun is.
+console.log('\n— view model readability —');
+for (const id of weaponIds) {
+  const model = buildWeaponModel(id, 0x7fb0d0);
+  let dark = 0, unlit = 0, total = 0, minLum = 1;
+  model.traverse((o) => {
+    if (!o.isMesh || !o.material || !o.material.color) return;
+    total++;
+    const c = o.material.color;
+    const lum = Math.max(c.r, c.g, c.b);
+    minLum = Math.min(minLum, lum);
+    if (lum < 0.12) dark++;
+    const e = o.material.emissive;
+    const elum = e ? Math.max(e.r, e.g, e.b) : 0;
+    if (elum < 0.01) unlit++;
+  });
+  check(`${id}: no near-black surfaces (${total} materials, darkest ${minLum.toFixed(2)})`, dark === 0);
+  check(`${id}: every surface has a self-lit floor (${unlit} unlit)`, unlit === 0);
+}
+
+// the arms have to actually exist behind the gloves
+const arms = buildWeaponModel('vk7', 0x7fb0d0).getObjectByName('hands');
+let sleeveMeshes = 0;
+arms?.traverse((o) => { if (o.isMesh && o.geometry.type === 'CylinderGeometry') sleeveMeshes++; });
+check(`sleeves are modelled behind the gloves (${sleeveMeshes} cylinders)`, sleeveMeshes >= 2);
+
+const handsBox = arms ? new THREE.Box3().setFromObject(arms) : null;
+check('the arms reach below the weapon (they leave the frame, not float)',
+  !!handsBox && handsBox.min.y < -0.2);
+
 // the resting pose presents the weapon instead of pointing it dead away
 const rot = hipRotation(WEAPONS.vk7.anim);
 check('hip pose has a presentation yaw', Math.abs(rot[1]) > 0.02 && Math.abs(rot[1]) < 0.3);

@@ -30,14 +30,19 @@ const mGun = (color) => lib().get('gunmetal', { color: lift(color, 0.30), repeat
 const mAno = (color) => lib().get('anodized', { color: lift(color, 0.20), repeat: 1, ao: false });
 const mEngraved = (color) => lib().get('engraved', { color: lift(color, 0.46), repeat: 1, ao: false });
 const mPoly = (color) => lib().get('plastic', { color: lift(color, 0.16), repeat: 1, ao: false, roughness: 1.25 });
-const mRubber = (color = 0x121316) => lib().get('rubber', { color: lift(color, 0.09), repeat: 1, ao: false });
+// rubber detail (grip texture, ports, vents) used to sit at 0.09 albedo, which
+// is a black hole on a dark map — 0.16 still reads as black rubber, but keeps
+// its shape once the emissive floor is added.
+const mRubber = (color = 0x121316) => lib().get('rubber', { color: lift(color, 0.17), repeat: 1, ao: false });
 const mLens = () => lib().glass({ color: 0x8fd4ff, transmission: 0.55, roughness: 0.04, thickness: 0.05 });
 
 const STYLE = {
-  dark: 0x1b1d21,
-  steel: 0x8c939c,
-  bright: 0xb6bcc4,
-  brass: 0xb08b3a,
+  // 1.2.4: everything moved up a stop. Against a dusk sky the old values
+  // resolved to a black silhouette with no readable surface at all.
+  dark: 0x30353d,
+  steel: 0x9aa2ac,
+  bright: 0xc6ccd4,
+  brass: 0xb9954a,
 };
 
 // ---- primitive helpers ----
@@ -95,7 +100,7 @@ function buildVk7(skin) {
   const g = new THREE.Group();
   const ano = mAno(STYLE.dark);
   const steel = mGun(STYLE.steel);
-  const poly = mPoly(0x24262a);
+  const poly = mPoly(0x363b42);
   const rub = mRubber();
 
   // receiver: main body plus a slimmer upper
@@ -136,11 +141,14 @@ function buildVk7(skin) {
   g.add(grip);
   g.add(box(0.038, 0.02, 0.006, rub, 0, -0.09, 0.055));
   g.add(triggerGroup(ano, steel, 0.0));
-  // stock
-  g.add(cyl(0.014, 0.014, 0.18, ano, 0, 0.004, 0.12));
-  g.add(box(0.03, 0.03, 0.06, ano, 0, 0.004, 0.06));      // buffer tube collar
-  g.add(box(0.045, 0.062, 0.05, poly, 0, -0.004, 0.21));
-  g.add(box(0.05, 0.012, 0.02, rub, 0, -0.03, 0.225));
+  // stock: a solid buffer tube with a comb and butt pad — a 14 mm rod reads
+  // as a wire coat hanger once it leaves the receiver
+  g.add(cyl(0.026, 0.026, 0.17, ano, 0, 0.004, 0.115));
+  g.add(box(0.036, 0.042, 0.055, ano, 0, 0.004, 0.06));   // buffer tube collar
+  g.add(box(0.048, 0.07, 0.075, poly, 0, -0.006, 0.205)); // stock body
+  g.add(box(0.044, 0.026, 0.09, poly, 0, 0.026, 0.19));   // cheek comb
+  g.add(box(0.052, 0.085, 0.018, rub, 0, -0.006, 0.245)); // butt pad
+  g.add(box(0.05, 0.012, 0.02, rub, 0, -0.038, 0.20));
   // sights: rear aperture + front post on the rail
   g.add(box(0.02, 0.026, 0.012, ano, 0, 0.072, 0.02));
   g.add(box(0.026, 0.004, 0.006, steel, 0, 0.076, 0.015));
@@ -322,7 +330,7 @@ function buildHornet(skin) {
   const g = new THREE.Group();
   const ano = mAno(0x1e2024);
   const steel = mGun(0x9aa1a9);
-  const poly = mPoly(0x24262a);
+  const poly = mPoly(0x363b42);
   const rub = mRubber();
 
   g.add(box(0.04, 0.046, 0.2, ano, 0, 0.016, -0.04));
@@ -437,11 +445,11 @@ export const HAND_ANCHORS = {
   knife: { grip: [0, -0.004, 0.07], fore: null, style: 'blade' },
 };
 
-const mGlove = () => lib().get('rubber', { color: lift(0x3c434c, 0.22), repeat: 1, ao: false });
-const mGloveDark = () => lib().get('rubber', { color: lift(0x15171c, 0.09), repeat: 1, ao: false });
-const mKnuckle = () => lib().get('gunmetal', { color: lift(0x5b636e, 0.34), repeat: 1, ao: false, roughness: 1.3 });
-const mSleeve = () => lib().get('plastic', { color: lift(0x1d222a, 0.13), repeat: 1, ao: false, roughness: 1.5 });
-const mCuff = () => lib().get('rubber', { color: lift(0x0f1116, 0.07), repeat: 1, ao: false });
+const mGlove = () => lib().get('rubber', { color: lift(0x9c8a6c, 0.52), repeat: 1, ao: false });
+const mGloveDark = () => lib().get('rubber', { color: lift(0x6b5c45, 0.34), repeat: 1, ao: false });
+const mKnuckle = () => lib().get('gunmetal', { color: lift(0x6d6a63, 0.42), repeat: 1, ao: false, roughness: 1.3 });
+const mSleeve = () => lib().get('plastic', { color: lift(0x2b2d30, 0.22), repeat: 1, ao: false, roughness: 1.5 });
+const mCuff = () => lib().get('rubber', { color: lift(0x4a4438, 0.30), repeat: 1, ao: false });
 
 // One hand wrapping a grip. `fingers` decides which way the fingers curl:
 // downward around a horizontal fore-end, or forward around a vertical grip.
@@ -484,19 +492,21 @@ function buildHand({ style, mirror = false }) {
 // Short cuff at the wrist. Long forearms look like planks in first person —
 // the sleeves are what fill the corner of the screen in a bad viewmodel — so
 // the hands carry the pose and the cuff only suggests where the arm goes.
-function buildCuff(dir, len = 0.075) {
+function buildCuff(dir, len = 0.30) {
   const g = new THREE.Group();
   const axis = new THREE.Vector3(...dir).normalize();
   const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis);
-  const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.031, 0.036, len, 12), mCuff());
-  cuff.position.copy(axis.clone().multiplyScalar(len / 2 - 0.004));
-  cuff.quaternion.copy(quat);
-  g.add(cuff);
-  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.033, 0.033, 0.012, 12), mSleeve());
-  band.position.copy(axis.clone().multiplyScalar(len - 0.01));
-  band.quaternion.copy(quat);
-  g.add(band);
-  const wrist = new THREE.Mesh(new THREE.SphereGeometry(0.029, 10, 8), mGlove());
+  // A straight, wrist-thick tube that leaves the frame instead of a flared
+  // cone pointing at the lens: a taper end-on reads as a lampshade, not an arm.
+  const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.033, 0.031, len, 14), mSleeve());
+  sleeve.position.copy(axis.clone().multiplyScalar(len / 2));
+  sleeve.quaternion.copy(quat);
+  g.add(sleeve);
+  const cuffBand = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.022, 14), mCuff());
+  cuffBand.position.copy(axis.clone().multiplyScalar(0.028));
+  cuffBand.quaternion.copy(quat);
+  g.add(cuffBand);
+  const wrist = new THREE.Mesh(new THREE.SphereGeometry(0.033, 10, 8), mGlove());
   g.add(wrist);
   return g;
 }
@@ -535,7 +545,7 @@ function attachHands(group, weaponId) {
   grip.position.set(...cfg.grip);
   const right = buildHand({ style: cfg.style });
   // the strong hand comes from the lower right, past the bottom of the frame
-  grip.add(buildCuff([0.55, -1.25, 0.16]));
+  grip.add(buildCuff([0.26, -1.0, 0.52]));
   grip.add(right);
   arms.add(grip);
 
@@ -544,7 +554,7 @@ function attachHands(group, weaponId) {
     fore.position.set(...cfg.fore);
     const left = buildHand({ style: cfg.style === 'pistol' ? 'pistol' : 'rifle', mirror: true });
     if (cfg.style === 'pistol') left.position.set(0, -0.012, -0.028);
-    fore.add(buildCuff([-0.42, -1.30, 0.16]));
+    fore.add(buildCuff([-0.45, -1.0, 0.20], 0.17));
     fore.add(left);
     arms.add(fore);
   }
@@ -552,6 +562,24 @@ function attachHands(group, weaponId) {
   group.add(arms);
   group.traverse((o) => {
     if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; if (o.material) o.material.fog = false; }
+  });
+}
+
+// The view model must never depend on where the sun happens to be. A constant
+// self-lit floor (emissive = albedo x 0.34) means map lighting only decides the
+// shading: the silhouette, the material separation and the gloves stay visible
+// on the darkest map instead of collapsing into a black cut-out.
+function readableFloor(root, k = 0.34) {
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) {
+      if (!m || !m.color || !m.emissive || m.userData.__floor) continue;
+      m.userData.__floor = true;
+      m.emissive.copy(m.color).multiplyScalar(k);
+      m.emissiveIntensity = 1;
+      m.needsUpdate = true;
+    }
   });
 }
 
@@ -573,6 +601,7 @@ export function buildWeaponModel(weaponId, skinColor) {
       if (o.material) o.material.fog = false;
     }
   });
+  readableFloor(g);
   return g;
 }
 

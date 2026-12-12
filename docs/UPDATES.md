@@ -1,6 +1,35 @@
 # FRAGLINE — updates
 
-## Release notes — 1.2.3
+## Release notes — 1.2.4
+
+* **The weapon was a black silhouette.** On a dusk map the first-person model
+  had no light of its own: the sun was behind it, so every surface collapsed to
+  near-black and the gun read as a cut-out with two sticks poking out. Every
+  view-model material now carries a self-lit floor (`emissive = albedo × 0.34`)
+  and a lifted albedo palette, so map lighting only decides the *shading* — the
+  silhouette, the material separation and the gloves stay readable everywhere.
+  Rubber detail (grip texture, ports, vents) moved from 0.09 to 0.17 albedo;
+  the whole palette moved up about a stop.
+* **Real arms instead of sticks.** The old cuff was a flared cone pointing at
+  the lens — end-on it read as a lampshade. Arms are now straight wrist-thick
+  sleeves that leave the bottom of the frame, with the glove sitting on the
+  weapon above them. The VK-7's stock is a solid buffer tube with a comb and
+  butt pad instead of a 14 mm rod.
+* **New hip poses.** All seven weapons are presented slightly more to the side
+  and a little further from the lens, so the stock no longer fills the corner
+  of the screen and the arms can leave the frame cleanly.
+* **Verification.** `scripts/render-previews.mjs` can now render with the
+  *game's* light rig (`firstperson-night-preview.png`) instead of studio light,
+  and `--solo <weapon>` writes a 1440×810 close-up for reviewing hands.
+* **No more fake players on the leaderboard.** The test suites were talking to
+  whatever server was on :3000 — during a dev session, the *player* database —
+  so hundreds of throwaway accounts (Flow2291, Prog2291, VoteA2291 …) showed up
+  in the rankings and in friend search. `test/run-all.mjs` now always starts its
+  own server on :3123 with a temporary data directory, and
+  `scripts/purge-test-accounts.mjs` cleans what already leaked (dry run by
+  default, `--apply` to write, with a timestamped backup).
+
+## Previous release — 1.2.3
 
 * **Fixed: you could not type the letter `r`.** The game's key bindings listen
   on the whole document, and `r` is bound to reload, so every `r` typed into the
