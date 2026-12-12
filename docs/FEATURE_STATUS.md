@@ -232,7 +232,7 @@ Statuses: **NOT STARTED** · **IN DEVELOPMENT** · **IMPLEMENTED** · **TESTING*
 | Security (no credentials, server-authoritative outcomes) | VERIFIED | `security` suite + `package` suite scans for committed keystores |
 | Accessibility (text size, UI scale, contrast, remap, touch-friendly targets) | IMPLEMENTED | settings + CSS hooks; not audited with assistive tech |
 | Lifecycle (suspend/resume/orientation/reconnect/audio interruption) | IMPLEMENTED | code paths + native forwards; not measured on a device |
-| Automated compatibility suite | VERIFIED | 15 suites / 592 checks, incl. install payload, login, gameplay, resize, save, render feature paths |
+| Automated compatibility suite | VERIFIED | 15 suites / 595 checks, incl. install payload, login, gameplay, resize, save, render feature paths |
 | Build/release pipeline (channels, versioning, notes, build logs) | VERIFIED | `npm run package` → `dist/build-summary.json` with hashes and advisories |
 | Compatibility report / system requirements / testing report | VERIFIED | `docs/PLATFORM_SUPPORT.md`, `docs/TESTING_REPORT.md` |
 
@@ -272,6 +272,7 @@ All work below is in the shipping game loop — there are no decorative settings
 | Upgraded impact effects (sparks with gravity + floor bounce, smoke, bullet-hole decals, brass) | VERIFIED | `Effects`; `graphics2` asserts spawn, gravity arc and cleanup |
 | Fake player removed from the menu | VERIFIED | locker renders a colour card (`paintAvatarCard`); `graphics2` asserts no `CharacterRig`/`avatarRenderer` in `ui.js` and no `avatar-preview` in `index.html` |
 | Only real server entities are drawn in a match | VERIFIED | rigs are created from roster/snapshot ids only; practice bots are labelled `[bot]` so they are never mistaken for humans |
+| Animated lighting: fire flicker, emissive fixture breathing | VERIFIED | `world.update()` modulates accent lights and fixture `emissiveIntensity`; `graphics2` asserts the animation per map |
 | Real graphics settings (AO, IBL, bloom, exposure) | VERIFIED | `index.html` controls bound in `ui.js`; `graphics2` asserts every id is present and wired |
 | Per-preset feature gating | VERIFIED | `graphics.js` flags (`textures`, `textureSize`, `accentLights`, `ibl`, `bloom`, `ao`); `graphics2` asserts the ladder and that low presets disable the expensive paths |
 | World build cost | MEASURED | ≤160 ms (very low→high) and ≤540 ms (ultra, first use) per map, ~25 ms once textures are cached; measured on this CPU, no GPU |

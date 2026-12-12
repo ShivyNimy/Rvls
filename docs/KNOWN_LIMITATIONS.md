@@ -32,7 +32,11 @@ corresponding claim was verified (see `docs/TESTING_REPORT.md`).
 7. **Weapon materials are shared per skin colour.** Changing skin rebuilds the
    model from cached materials; there is no per-instance material animation
    (e.g. animated wear or heat glow on the barrel).
-8. **No screen-space reflections, no SSAO.** Ambient occlusion is baked into
+8. **No background texture streaming.** Surfaces are generated eagerly the
+   first time a material needs them and then cached for the session; there is no
+   progressive upload or async worker, so the first map of a session pays the
+   generation cost up front.
+9. **No screen-space reflections, no SSAO.** Ambient occlusion is baked into
    vertex colours at build time; there is no per-frame SSAO pass, and
    reflections come from the sky environment map only.
 

@@ -224,6 +224,7 @@ export function buildWorld(scene, map, settings = {}, renderer = null) {
 
   // --- decoration (non-colliding detail, instanced for performance) ---
   const decorateStats = { rivets: 0, trims: 0, pipes: 0, neon: 0, lamps: 0, decals: 0 };
+  const emissivePulse = [];   // { material, base, phase } — animated in update()
   if (quality > 0.25) {
     const detail = quality > 0.7 ? 1 : 0.55;
     const rivetGeo = new THREE.SphereGeometry(0.055, 6, 4);
@@ -291,14 +292,20 @@ export function buildWorld(scene, map, settings = {}, renderer = null) {
     for (const L of (map.lights || [])) {
       if (L.fixture === false) continue;
       const color = L.color ?? 0x66d9ff;
+      const intensity = L.emissiveIntensity ?? 2.4;
+      const mat = materials.emissive(color, intensity);
       const neon = new THREE.Mesh(
         ensureUv1(new THREE.BoxGeometry(L.fixtureSize?.[0] ?? 1.6, L.fixtureSize?.[1] ?? 0.12, L.fixtureSize?.[2] ?? 0.12)),
-        materials.emissive(color, L.emissiveIntensity ?? 2.4),
+        mat,
       );
       neon.position.set(L.pos[0], L.pos[1] + 0.25, L.pos[2]);
       neon.castShadow = false;
       group.add(neon);
       decorateStats.neon++;
+      // one pulse entry per unique material (fixtures share cached materials)
+      if (!emissivePulse.some(e => e.material === mat)) {
+        emissivePulse.push({ material: mat, base: mat.emissiveIntensity, phase: Math.random() * Math.PI * 2 });
+      }
     }
   }
 
@@ -342,6 +349,7 @@ export function buildWorld(scene, map, settings = {}, renderer = null) {
     materials,
     accentLights,
     decorateStats,
+    emissivePulse,
     dust,
     skyTexture: skyTex,
     /** Keep the shadow frustum centred on the player, and flicker fire lights. */
@@ -357,6 +365,10 @@ export function buildWorld(scene, map, settings = {}, renderer = null) {
         if (!a.flicker) continue;
         const n = Math.sin(t * 11 + a.phase) * 0.5 + Math.sin(t * 23.7 + a.phase * 2) * 0.5;
         a.light.intensity = a.base * (1 + n * a.flicker);
+      }
+      // neon / lamp fixtures breathe slowly so the world is never static
+      for (const e of emissivePulse) {
+        e.material.emissiveIntensity = e.base * (0.86 + 0.14 * Math.sin(t * 1.7 + e.phase));
       }
       if (dust) {
         dust.rotation.y = t * 0.01;

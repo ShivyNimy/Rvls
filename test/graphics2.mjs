@@ -222,6 +222,13 @@ for (const map of MAP_LIST) {
     world.decorateStats.rivets + world.decorateStats.trims + world.decorateStats.pipes + world.decorateStats.neon > 0);
   check(`${map.id}: IBL is skipped safely without a renderer`, world.env === null);
 
+  // fixtures animate: the world is never a static image
+  const pulseBefore = world.emissivePulse.map(e => e.material.emissiveIntensity);
+  world.update(0.37, null);
+  const pulseAfter = world.emissivePulse.map(e => e.material.emissiveIntensity);
+  check(`${map.id}: emissive fixtures animate`,
+    pulseBefore.length > 0 && pulseBefore.some((v, i) => Math.abs(v - pulseAfter[i]) > 0.001));
+
   // the shadow frustum must follow the player, never grow with the map
   world.update(0.016, new THREE.Vector3(12, 0, -7));
   check(`${map.id}: shadow frustum follows the player`,
