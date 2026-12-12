@@ -1,0 +1,33 @@
+{
+  "name": "fragline",
+  "version": "1.0.0",
+  "description": "FRAGLINE \u2014 browser-based competitive FPS with an authoritative Node server",
+  "main": "index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node server/index.js",
+    "dev:vote": "FRAGLINE_VOTE_MS=1500 node server/index.js",
+    "test": "node test/run-all.mjs",
+    "test:unit": "node test/static.mjs && node test/physics.mjs && node test/maps.mjs && node test/client-ui.mjs",
+    "test:net": "node test/e2e.mjs && node test/voting.mjs && node test/private.mjs && node test/loadouts.mjs && node test/progression.mjs && node test/matchflow.mjs && node test/bots.mjs && node test/security.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ShivyNimy/Rvls.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/ShivyNimy/Rvls/issues"
+  },
+  "homepage": "https://github.com/ShivyNimy/Rvls#readme",
+  "dependencies": {
+    "three": "^0.187.0",
+    "ws": "^8.23.2"
+  },
+  "type": "module",
+  "devDependencies": {
+    "jsdom": "^31.2.0"
+  }
+}
