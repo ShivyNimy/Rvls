@@ -6,7 +6,7 @@
 // ============================================================
 
 export const APP_NAME = 'FRAGLINE';
-export const APP_VERSION = '1.2.6';
+export const APP_VERSION = '1.2.7';
 export const PROTOCOL_VERSION = 1;           // bump when client/server messages change incompatibly
 export const MIN_CLIENT_VERSION = '1.1.0';   // older clients are warned, not blocked
 export const DATA_VERSION = 2;               // db.json schema version
@@ -14,6 +14,14 @@ export const DATA_VERSION = 2;               // db.json schema version
 export const RELEASE_CHANNEL = 'stable';
 
 export const RELEASE_NOTES = [
+  {
+    version: '1.2.7',
+    date: '2026-12-12',
+    highlights: [
+      'The leaderboard only lists players who have finished a match — throwaway sign-ins and test leftovers no longer appear as level-1 names with 0 kills',
+      'scripts/purge-test-accounts.mjs recognises the account names the bot/combat probes used (Team2v2*, PB1v1*, Bot*, NoStats*, Stats*) and is now covered by its own test suite',
+    ],
+  },
   {
     version: '1.2.6',
     date: '2026-12-12',

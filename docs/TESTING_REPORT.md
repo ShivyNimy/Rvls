@@ -1,6 +1,6 @@
 # FRAGLINE — testing report
 
-Build under test: **1.2.6** · Date: 2026-12-12 · Environment: Debian 12
+Build under test: **1.2.7** · Date: 2026-12-12 · Environment: Debian 12
 x86_64, Node 22.22.3, no GPU, no browser, no JDK/Android SDK, no macOS or
 Windows toolchain.
 
@@ -9,8 +9,8 @@ npm test
 ──────── SUMMARY ────────
 PASS static · physics · maps · client-ui · platform · e2e · voting · private
 PASS friends · loadouts · progression · matchflow · bots · graphics2
-PASS exe · security · package · credits · site
-ALL SUITES PASSED           19 suites · 841 checks · 0 failures · ~153 s
+PASS exe · security · package · credits · site · leaderboard
+ALL SUITES PASSED           20 suites · 865 checks · 0 failures · ~151 s
 ```
 
 Every check runs against real code: the real `index.html` in jsdom, the real
@@ -105,7 +105,7 @@ Being explicit, because the alternative is a false claim:
 
 ```bash
 npm install
-npm test                 # 19 suites, spawns its own server on :3000
+npm test                 # 20 suites, spawns its own server on :3123
 npm run package          # then: node test/package.mjs verifies the artifacts
 node test/platform.mjs   # stands alone, no server needed
 ```

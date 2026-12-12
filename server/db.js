@@ -168,6 +168,10 @@ export function publicProfile(user) {
 
 export function leaderboard() {
   return allUsers()
+    // Only players who have actually finished a match. Throwaway sign-ins and
+    // test accounts have a level and nothing else, and a board full of
+    // level-1 / 0-kill names is exactly what "fake players" looks like.
+    .filter(u => (u.stats.matches || 0) > 0)
     .map(u => ({ username: u.username, level: u.stats.level, wins: u.stats.wins, kills: u.stats.kills, kd: u.stats.deaths ? +(u.stats.kills / u.stats.deaths).toFixed(2) : u.stats.kills }))
     .sort((a, b) => (b.level - a.level) || (b.wins - a.wins) || (b.kills - a.kills))
     .slice(0, 25);

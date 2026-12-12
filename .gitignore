@@ -34,3 +34,6 @@ mobile/ios/App/App.xcodeproj/project.xcworkspace/xcuserdata/
 # (they are the same files as dist/, up to 129 MB — never committed)
 /site/downloads/
 /site/downloads.json
+
+# database backups written by scripts/purge-test-accounts.mjs (contain account data)
+server/data/*.backup-*

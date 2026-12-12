@@ -9,7 +9,7 @@ audio; no third-party game assets, no copied code.
 npm install
 npm start            # http://localhost:3000  (server + client)
 npm run package      # build every artifact this machine can produce -> dist/
-npm test             # 19 automated suites, ~850 checks
+npm test             # 20 automated suites, ~865 checks
 ```
 
 Requires Node 20+. The server hosts the client and the WebSocket match service

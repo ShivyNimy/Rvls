@@ -6,7 +6,7 @@
 // never cached. Bump CACHE_VERSION to drop older caches on activate.
 // ============================================================
 
-const CACHE_VERSION = 'fragline-v1.2.6';
+const CACHE_VERSION = 'fragline-v1.2.7';
 const SHELL = [
   '/',
   '/index.html',

@@ -1,5 +1,28 @@
 # FRAGLINE — updates
 
+## Release notes — 1.2.7
+
+### The leaderboard now only lists players who have played
+
+The board sorted *every* account by level, so any account that had signed in
+once — including the dozens of throwaway accounts the test and bot probes left
+behind on the dev server — showed up as a level-1 row with 0 kills. On screen
+that is indistinguishable from a fake player, which is exactly what it looked
+like.
+
+* `DB.leaderboard()` filters to `stats.matches > 0` before sorting, so a name
+  only appears once a match has actually been finished.
+* `scripts/purge-test-accounts.mjs` learned the names the recent probes used
+  (`Team2v2*`, `Team3v3*`, `TeamBot1v1*`, `PB1v1*`, `Bot*`, `NoStats*`,
+  `Stats*`, `Cred*`, `Probe*`) and exports its matcher so it can be tested.
+  Its main body is now guarded, so importing it no longer rewrites anything.
+* The dev databases were cleaned with it: 46 rows removed from the launcher
+  database (8 real accounts kept), 254 from `server/data`. Backups are written
+  next to the JSON before anything is removed.
+* `test/leaderboard.mjs` (new) asserts the board skips zero-match accounts,
+  keeps real players, sorts and caps correctly, and that the cleanup script
+  removes test rows while keeping real ones.
+
 ## Release notes — 1.2.6
 
 ### The download site
