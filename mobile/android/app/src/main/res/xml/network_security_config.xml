@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  FRAGLINE can host a match on any machine, including one on the player's own
+  LAN that speaks plain ws://. Android blocks cleartext by default, so this
+  config allows it explicitly while keeping certificate validation for wss://.
+
+  Internet play should use wss:// behind TLS; see docs/PLATFORM_SUPPORT.md.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">localhost</domain>
+        <domain includeSubdomains="true">10.0.2.2</domain>
+        <domain includeSubdomains="true">127.0.0.1</domain>
+    </domain-config>
+</network-security-config>

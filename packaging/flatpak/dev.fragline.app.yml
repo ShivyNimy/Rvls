@@ -1,0 +1,63 @@
+# FRAGLINE — Flatpak manifest
+#
+# NOT BUILT here: `flatpak`/`flatpak-builder` are not installed in this build
+# environment, and the Node source tarball must be fetched from nodejs.org,
+# which this environment cannot reach. Everything else is ready: the app runs
+# from any directory, keeps player data in the sandboxed data dir via
+# FRAGLINE_DATA_DIR, and needs only Node plus a browser engine for its window.
+#
+# Build on any Linux machine with flatpak-builder:
+#   flatpak install flathub org.freedesktop.Sdk//24.08
+#   flatpak-builder --force-clean build-dir packaging/flatpak/dev.fragline.app.yml
+#   flatpak-builder --run build-dir packaging/flatpak/dev.fragline.app.yml fragline
+#
+# BEFORE BUILDING: fill in the Node.js source entry. Download the LTS tarball
+# from https://nodejs.org/dist/ and use the checksum published in that
+# directory's SHASUMS256.txt. No checksum is invented here on purpose.
+
+app-id: dev.fragline.app
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+command: fragline
+
+finish-args:
+  # window + GPU acceleration for WebGL
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # multiplayer: client/server sockets
+  - --share=network
+  # app window + audio
+  - --socket=pulseaudio
+  # the launcher opens a browser window
+  - --talk-name=org.freedesktop.portal.Desktop
+  - --filesystem=xdg-run/dconf
+  - --filesystem=xdg-data/fragline:create
+
+modules:
+  - name: nodejs
+    buildsystem: simple
+    build-commands:
+      - ./configure --prefix=/app
+      - make -j$FLATPAK_BUILDER_N_JOBS
+      - make install
+    sources:
+      # TODO: replace with the real tarball + sha256 from nodejs.org/dist
+      - type: archive
+        url: https://nodejs.org/dist/v20.18.1/node-v20.18.1.tar.xz
+        sha256: FILL_FROM_SHASUMS256_TXT
+
+  - name: fragline
+    buildsystem: simple
+    build-commands:
+      - mkdir -p /app/share/fragline
+      - cp -a fragline/. /app/share/fragline/
+      - install -Dm755 fragline/bin/fragline /app/bin/fragline
+      - install -Dm644 fragline/desktop/assets/fragline.png /app/share/icons/hicolor/512x512/apps/fragline.png
+      - install -Dm644 fragline/desktop/assets/fragline.desktop /app/share/applications/fragline.desktop
+    sources:
+      # produced by: npm run package:linux && tar xzf dist/FRAGLINE-*-linux-x64.tar.gz
+      - type: dir
+        path: ../../dist/build/FRAGLINE-1.1.0-linux-x64

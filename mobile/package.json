@@ -1,0 +1,23 @@
+{
+  "name": "fragline-mobile",
+  "version": "1.1.0",
+  "private": true,
+  "description": "FRAGLINE mobile shell (Capacitor wrapper around the shared web client)",
+  "type": "module",
+  "scripts": {
+    "build:web": "node ../scripts/build-mobile.mjs",
+    "sync": "npm run build:web && npx cap sync",
+    "open:android": "npx cap open android",
+    "open:ios": "npx cap open ios",
+    "add:android": "npx cap add android",
+    "add:ios": "npx cap add ios"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/core": "^7.6.11",
+    "@capacitor/ios": "^7.6.11"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.6.11"
+  }
+}

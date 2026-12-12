@@ -1,0 +1,53 @@
+// ============================================================
+// FRAGLINE — shared application identity
+// One source of truth for name, version and platform metadata.
+// Consumed by the server (/api/version), the client update
+// checker, the desktop launcher and the packaging scripts.
+// ============================================================
+
+export const APP_NAME = 'FRAGLINE';
+export const APP_VERSION = '1.1.0';
+export const PROTOCOL_VERSION = 1;           // bump when client/server messages change incompatibly
+export const MIN_CLIENT_VERSION = '1.1.0';   // older clients are warned, not blocked
+export const DATA_VERSION = 2;               // db.json schema version
+
+export const RELEASE_CHANNEL = 'stable';
+
+export const RELEASE_NOTES = [
+  {
+    version: '1.1.0',
+    date: '2026-12-12',
+    highlights: [
+      'Installable app: Linux package, portable archives, PWA install on mobile and desktop',
+      'Touch controls with a drag-to-rearrange layout editor',
+      'Gamepad support with remappable bindings',
+      'Five graphics presets with automatic hardware detection and dynamic resolution',
+      'Startup sequence with real loading steps and connection recovery',
+    ],
+  },
+  {
+    version: '1.0.0',
+    date: '2026-12-12',
+    highlights: [
+      'First playable build: three maps, seven weapons, seven modes',
+      'Server-authoritative combat, progression, achievements and daily challenges',
+      'Map voting, private matches, three loadout presets',
+    ],
+  },
+];
+
+// Platform identifiers used by the launcher, client and packaging scripts.
+export const PLATFORM_IDS = [
+  'web', 'linux', 'windows', 'macos', 'android', 'ios', 'chromeos', 'steamdeck',
+];
+
+export const APP_INFO = {
+  name: APP_NAME,
+  version: APP_VERSION,
+  protocol: PROTOCOL_VERSION,
+  minClient: MIN_CLIENT_VERSION,
+  dataVersion: DATA_VERSION,
+  channel: RELEASE_CHANNEL,
+  notes: RELEASE_NOTES,
+  updatedAt: '2026-12-12',
+};

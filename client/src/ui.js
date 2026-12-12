@@ -1,0 +1,738 @@
+// ============================================================
+// FRAGLINE — menu / UI system
+// Login, navigation, play/queue/party, arsenal (3D preview),
+// locker, shop, friends, profile, leaderboard, settings.
+// Every control is wired to real functionality.
+// ============================================================
+import * as THREE from 'three';
+import { WEAPON_LIST, getWeapon, SLOT_PRIMARY, SLOT_SECONDARY, SLOT_MELEE } from '../../shared/weapons.js';
+import { buildWeaponModel } from './viewmodel.js';
+import { CharacterRig } from './world.js';
+
+export const DEFAULT_SETTINGS = {
+  sens: 1, adsSens: 1, fov: 90, invertY: false,
+  chSize: 6, chGap: 4, chColor: '#ffffff',
+  volMaster: 0.8, volSfx: 0.9, volMusic: 0.4, volUi: 0.7,
+  shadows: true, particles: true, uiscale: 1,
+  // 'auto' lets graphics.js pick a preset from detected hardware
+  quality: 'auto', renderScale: 1, fpsCap: 0, showFps: false, dynamicRes: true,
+  hudScale: 1, enemyColor: '#ff6b6b', killfeed: true, vignette: true, bob: true,
+  // cross-platform input
+  scheme: 'auto', touchControls: 'auto', touchSens: 1, padSens: 2.6, padDeadzone: 0.18,
+  padMap: {}, lastScheme: null,
+  // accessibility
+  textScale: 'normal', contrast: false, battery: false,
+};
+export const DEFAULT_KEYBINDS = {
+  forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD',
+  jump: 'Space', crouch: 'KeyC', sprint: 'ShiftLeft',
+  reload: 'KeyR', inspect: 'KeyF',
+  slot1: 'Digit1', slot2: 'Digit2', slot3: 'Digit3',
+};
+const KEY_LABELS = { forward: 'Move Forward', back: 'Move Back', left: 'Strafe Left', right: 'Strafe Right', jump: 'Jump', crouch: 'Crouch / Slide', sprint: 'Sprint', reload: 'Reload', inspect: 'Inspect Weapon', slot1: 'Primary', slot2: 'Secondary', slot3: 'Melee' };
+
+const MODES_UI = [
+  { id: '1v1', name: '1v1 Duel', desc: 'Pure skill. First to 5.', tag: 'SOLO' },
+  { id: '2v2', name: '2v2 Team Duel', desc: 'Duo coordination. First to 15.', tag: 'TEAM' },
+  { id: '3v3', name: '3v3 Team Battle', desc: 'Squad tactics. First to 25.', tag: 'TEAM' },
+  { id: '4v4', name: '4v4 Team Battle', desc: 'Full squad warfare. First to 30.', tag: 'TEAM' },
+  { id: 'ffa', name: 'Free For All', desc: 'Every player for themselves. First to 15.', tag: 'SOLO' },
+  { id: 'tdm', name: 'Team Deathmatch', desc: '5v5 objective-less chaos. First to 40.', tag: 'TEAM' },
+  { id: 'practice', name: 'Practice', desc: 'Train against bots. No stats affected.', tag: 'TRAINING' },
+];
+
+export class UI {
+  constructor(net, audio, settings, keybinds, callbacks) {
+    this.net = net; this.audio = audio;
+    this.settings = settings; this.keybinds = keybinds;
+    this.cb = callbacks; // { onEnterGame, onLogout }
+    this.loginMode = 'login';
+    this.selectedWeapon = 'vk7';
+    this.previewSkin = 0;
+    this.inspectT = 0;
+    this.partyCode = null;
+    this.queuedMode = null;
+    this.init();
+  }
+
+  $(id) { return document.getElementById(id); }
+  toast(msg) {
+    const t = document.createElement('div');
+    t.className = 'toast'; t.textContent = msg;
+    this.$('toasts').appendChild(t);
+    setTimeout(() => t.remove(), 3200);
+  }
+
+  init() {
+    // ---- login ----
+    const tabs = { login: 'tab-login', register: 'tab-register', guest: 'tab-guest' };
+    for (const [mode, id] of Object.entries(tabs)) {
+      this.$(id).onclick = () => {
+        this.loginMode = mode;
+        for (const el of Object.values(tabs)) this.$(el).classList.remove('active');
+        this.$(id).classList.add('active');
+        this.$('login-pass').style.display = mode === 'guest' ? 'none' : 'block';
+        this.audio.uiClick();
+      };
+    }
+    this.$('login-btn').onclick = () => this.doLogin();
+    this.$('login-pass').addEventListener('keydown', e => { if (e.key === 'Enter') this.doLogin(); });
+    this.$('login-user').addEventListener('keydown', e => { if (e.key === 'Enter') this.doLogin(); });
+
+    // ---- nav ----
+    document.querySelectorAll('[data-nav]').forEach(btn => {
+      btn.onclick = () => { this.showPage(btn.dataset.nav); this.audio.uiClick(); };
+    });
+    this.$('logout-btn').onclick = () => { this.cb.onLogout(); };
+
+    // ---- play ----
+    this.buildModes();
+    this.$('cancel-queue').onclick = () => { this.net.send({ t: 'leaveQueue' }); this.setQueueUI(null); };
+    this.$('party-create').onclick = () => this.net.send({ t: 'partyCreate' });
+    // private matches
+    const privMode = this.$('private-mode');
+    privMode.innerHTML = MODES_UI.map(m => `<option value="${m.id}">${m.name}</option>`).join('');
+    this.$('private-create').onclick = () => {
+      this.net.send({ t: 'createPrivate', mode: privMode.value });
+      this.audio.uiClick();
+    };
+    this.$('private-join').onclick = () => {
+      const code = this.$('private-code').value.trim();
+      if (!code) { this.toast('Enter a match code first'); return; }
+      this.net.send({ t: 'joinPrivate', code });
+      this.audio.uiClick();
+    };
+    this.$('party-join').onclick = () => { const c = this.$('party-code').value.trim(); if (c) this.net.send({ t: 'partyJoin', code: c }); };
+    this.$('party-leave').onclick = () => this.net.send({ t: 'partyLeave' });
+    this.net.on('party', (m) => this.updatePartyUI(m));
+    this.net.on('queueStatus', (m) => this.setQueueUI(m.mode));
+
+    // ---- arsenal ----
+    this.buildArsenal();
+    this.$('wd-equip').onclick = () => this.equipWeapon();
+    this.renderLoadoutBar();
+    this.$('wd-inspect').onclick = () => { this.inspectT = 2.6; this.audio.inspect(); };
+    this.$('wd-skin-prev').onclick = () => this.cycleSkin(-1);
+    this.$('wd-skin-next').onclick = () => this.cycleSkin(1);
+
+    // ---- locker ----
+    this.$('avatar-save').onclick = () => {
+      const color = parseInt(this.$('avatar-color').value.slice(1), 16);
+      const accent = parseInt(this.$('avatar-accent').value.slice(1), 16);
+      this.net.send({ t: 'setAvatar', avatar: { color, accent } });
+      this.toast('Avatar saved');
+      this.audio.uiClick();
+    };
+    const liveRecolor = () => {
+      if (!this.avatarRig) return;
+      this.avatarRig.torso.material.color.set(parseInt(this.$('avatar-color').value.slice(1), 16));
+      this.avatarRig.group.children[1].material.color.set(parseInt(this.$('avatar-accent').value.slice(1), 16));
+    };
+    this.$('avatar-color').oninput = liveRecolor;
+    this.$('avatar-accent').oninput = liveRecolor;
+
+    // ---- shop ----
+    this.buildShop();
+
+    // ---- friends ----
+    this.$('friend-add').onclick = () => {
+      const name = this.$('friend-name').value.trim();
+      if (name) { this.net.send({ t: 'addFriend', username: name }); this.$('friend-name').value = ''; }
+    };
+
+    // ---- settings ----
+    this.buildSettings();
+    this.$('claim-daily').onclick = () => this.net.send({ t: 'claimDaily' });
+
+    // ---- net events ----
+    this.net.on('authOk', () => this.onLoggedIn());
+    this.net.on('profile', (m) => { if (m.challenges) this.challenges = m.challenges; if (m.achievements) this.achievements = m.achievements; this.refreshProfileUI(); });
+    this.net.on('stats', (m) => { this.challenges = m.challenges; this.achievements = m.achievements; this.renderStats(); });
+    this.net.on('leaderboard', (m) => this.renderLeaderboard(m.entries));
+    this.net.on('error', (m) => { this.toast(m.msg); this.$('login-error').textContent = m.msg; });
+    this.net.on('toast', (m) => this.toast(m.msg));
+    this.net.on('privateRoom', (m) => {
+      this.$('private-code-display').innerHTML = `Match code <b>${m.code}</b> — share it so friends can join.`;
+    });
+    this.net.on('mapVote', (m) => this.showMapVote(m));
+    this.net.on('mapVoteUpdate', (m) => this.updateVoteCounts(m));
+    this.net.on('matchStart', () => this.hideMapVote());
+    this.net.on('matchStart', () => this.cb.onEnterGame());
+  }
+
+  doLogin() {
+    const username = this.$('login-user').value.trim();
+    const password = this.$('login-pass').value;
+    this.$('login-error').textContent = '';
+    if (!username) { this.$('login-error').textContent = 'Enter a username'; return; }
+    if (this.loginMode === 'guest') this.net.send({ t: 'guest', username });
+    else if (this.loginMode === 'register') this.net.send({ t: 'auth', username, password: password || 'fragline123' });
+    else this.net.send({ t: 'auth', username, password });
+  }
+
+  onLoggedIn() {
+    const p = this.net.profile;
+    if (p.settings) Object.assign(this.settings, p.settings);
+    this.applySettings();
+    this.$('screen-login').classList.remove('active');
+    this.$('screen-app').classList.add('active');
+    this.refreshProfileUI();
+    this.net.send({ t: 'getLeaderboard' });
+    this.audio.init();
+    this.audio.startMusic();
+  }
+
+  showPage(name) {
+    document.querySelectorAll('.navbtn').forEach(b => b.classList.toggle('active', b.dataset.nav === name));
+    document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+    const page = this.$('page-' + name);
+    if (page) page.classList.add('active');
+    if (name === 'arsenal') this.renderWeaponDetail();
+    if (name === 'locker') this.renderAvatarPreview();
+    if (name === 'shop') this.buildShop();
+    if (name === 'profile') this.refreshProfileUI();
+    if (name === 'leaderboard') this.net.send({ t: 'getLeaderboard' });
+    if (name === 'stats') this.net.send({ t: 'getStats' });
+    if (name === 'home') this.refreshProfileUI();
+  }
+
+  // ---------------- play / queue / party ----------------
+  buildModes() {
+    const grid = this.$('mode-grid');
+    grid.innerHTML = '';
+    for (const m of MODES_UI) {
+      const card = document.createElement('button');
+      card.className = 'mode-card';
+      card.innerHTML = `<h3>${m.name}</h3><p>${m.desc}</p><span class="mode-tag">${m.tag}</span>`;
+      card.onclick = () => {
+        this.audio.uiClick();
+        this.queuedMode = m.id;
+        this.net.send({ t: 'queue', mode: m.id });
+        this.setQueueUI(m.id);
+      };
+      grid.appendChild(card);
+    }
+  }
+  setQueueUI(mode) {
+    this.queuedMode = mode;
+    this.$('queue-panel').classList.toggle('hidden', !mode);
+    if (mode) this.$('queue-title').textContent = `Finding ${MODES_UI.find(m => m.id === mode)?.name || mode} match…`;
+  }
+  updatePartyUI(m) {
+    this.partyCode = m.code;
+    this.$('party-info').textContent = m.code ? `Party ${m.code} — members: ${m.members.join(', ')}` : 'Solo — create or join a party to queue together.';
+    this.$('party-leave').classList.toggle('hidden', !m.code);
+    this.$('party-create').classList.toggle('hidden', !!m.code);
+  }
+
+  // ---------------- arsenal ----------------
+  buildArsenal() {
+    const list = this.$('weapon-list');
+    list.innerHTML = '';
+    const profile = this.net.profile;
+    for (const w of WEAPON_LIST) {
+      const equipped = profile && (profile.loadout.primary === w.id || profile.loadout.secondary === w.id || profile.loadout.melee === w.id);
+      const btn = document.createElement('button');
+      btn.className = 'weapon-item' + (w.id === this.selectedWeapon ? ' selected' : '');
+      btn.dataset.wid = w.id;
+      btn.innerHTML = `${equipped ? '<span class="weq">EQUIPPED</span>' : ''}<div>${w.name}</div><div class="wcat">${w.category}</div>`;
+      btn.onclick = () => { this.selectedWeapon = w.id; this.previewSkin = this.net.profile?.loadout.skin || 0; this.buildArsenal(); this.renderWeaponDetail(); this.audio.uiClick(); };
+      list.appendChild(btn);
+    }
+  }
+  renderWeaponDetail() {
+    const w = getWeapon(this.selectedWeapon);
+    const profile = this.net.profile;
+    this.$('wd-name').textContent = w.name;
+    this.$('wd-cat').textContent = w.category;
+    const stats = [
+      ['Damage', Math.min(100, w.damage * (w.pellets || 1) * 1.1)],
+      ['Fire Rate', Math.min(100, w.fireRate / 9)],
+      ['Range', Math.min(100, w.range / 2.2)],
+      ['Magazine', Math.min(100, (w.magSize === Infinity ? 20 : w.magSize) * 2.4)],
+      ['Handling', Math.min(100, w.moveSpeed * 80)],
+    ];
+    this.$('wd-stats').innerHTML = stats.map(([n, v]) =>
+      `<div class="stat-row"><span>${n}</span><div class="stat-track"><div class="stat-fill" style="width:${v}%"></div></div><span>${Math.round(v)}</span></div>`).join('');
+    const owned = profile?.ownedSkins[w.id] || [];
+    const skinIdx = this.previewSkin % w.skinColors.length;
+    this.$('wd-skin-name').textContent = `Skin ${skinIdx + 1} ${owned.includes(skinIdx) ? '(owned)' : '(locked — shop)'}`;
+    this.$('wd-owned').textContent = `Owned skins: ${owned.length ? owned.map(i => i + 1).join(', ') : 'default'}`;
+    const equipped = profile && (profile.loadout.primary === w.id || profile.loadout.secondary === w.id || profile.loadout.melee === w.id);
+    this.$('wd-equip').textContent = equipped ? 'Equipped ✓' : 'Equip';
+    this.$('wd-equip').disabled = !!equipped;
+    this.setupPreview(w, w.skinColors[skinIdx]);
+  }
+  setupPreview(weapon, color) {
+    const canvas = this.$('weapon-preview');
+    if (this.previewFailed) return; // WebGL unavailable: stats still shown
+    if (!this.previewRenderer) {
+      try {
+        this.previewRenderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+      } catch (err) {
+        this.previewFailed = true;
+        canvas.style.display = 'none';
+        const note = document.createElement('div');
+        note.className = 'muted preview-fallback';
+        note.textContent = '3D preview unavailable — this device has no WebGL support. Weapon stats remain fully functional.';
+        canvas.parentElement.appendChild(note);
+        console.warn('[fragline] preview disabled:', err.message);
+        return;
+      }
+      this.previewRenderer.setSize(520, 300, false);
+      this.previewScene = new THREE.Scene();
+      this.previewScene.add(new THREE.HemisphereLight(0xffffff, 0x222222, 1.1));
+      const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(2, 3, 2); this.previewScene.add(key);
+      const rim = new THREE.DirectionalLight(0xff8c1a, 0.8); rim.position.set(-2, 1, -2); this.previewScene.add(rim);
+      this.previewCamera = new THREE.PerspectiveCamera(40, 520 / 300, 0.1, 10);
+      this.previewCamera.position.set(0.55, 0.25, 0.55);
+      this.previewCamera.lookAt(0, 0, -0.05);
+    }
+    if (this.previewModel) this.previewScene.remove(this.previewModel);
+    this.previewModel = buildWeaponModel(weapon.id, color);
+    this.previewScene.add(this.previewModel);
+    this.previewWeapon = weapon;
+  }
+  renderPreview(dt) {
+    if (!this.previewRenderer || !this.$('page-arsenal').classList.contains('active')) return;
+    this.previewModel.rotation.y += dt * (this.inspectT > 0 ? 2.4 : 0.5);
+    if (this.inspectT > 0) {
+      this.inspectT -= dt;
+      this.previewModel.rotation.x = Math.sin((2.6 - this.inspectT) * 2.2) * 0.35;
+    } else this.previewModel.rotation.x = 0;
+    this.previewRenderer.render(this.previewScene, this.previewCamera);
+  }
+  cycleSkin(dir) {
+    const w = getWeapon(this.selectedWeapon);
+    this.previewSkin = (this.previewSkin + dir + w.skinColors.length) % w.skinColors.length;
+    this.renderWeaponDetail();
+    this.audio.uiClick();
+  }
+  // ---------------- loadout presets ----------------
+  renderLoadoutBar() {
+    const p = this.net.profile;
+    const bar = this.$('loadout-bar');
+    if (!p || !bar) return;
+    const presets = p.loadouts || [p.loadout];
+    const active = p.loadoutIndex || 0;
+    bar.innerHTML = '';
+    presets.forEach((preset, i) => {
+      const btn = document.createElement('button');
+      btn.className = 'loadout-tab' + (i === active ? ' active' : '');
+      btn.innerHTML = `<b>${preset.name || 'Loadout ' + (i + 1)}</b>
+        <span>${getWeapon(preset.primary).name} · ${getWeapon(preset.secondary).name} · ${getWeapon(preset.melee).name}</span>`;
+      btn.onclick = () => {
+        this.net.send({ t: 'selectLoadout', index: i });
+        this.audio.uiClick();
+      };
+      bar.appendChild(btn);
+    });
+  }
+  equipWeapon() {
+    const w = getWeapon(this.selectedWeapon);
+    const loadout = { ...this.net.profile.loadout, skin: this.previewSkin };
+    if (SLOT_PRIMARY.includes(w.id)) loadout.primary = w.id;
+    else if (SLOT_SECONDARY.includes(w.id)) loadout.secondary = w.id;
+    else if (SLOT_MELEE.includes(w.id)) loadout.melee = w.id;
+    this.net.send({ t: 'setLoadout', loadout });
+    this.toast(`${w.name} equipped`);
+    this.audio.equip();
+  }
+
+  // ---------------- locker ----------------
+  renderAvatarPreview() {
+    const canvas = this.$('avatar-preview');
+    const profile = this.net.profile;
+    if (!profile) return;
+    this.$('avatar-color').value = '#' + profile.avatar.color.toString(16).padStart(6, '0');
+    this.$('avatar-accent').value = '#' + profile.avatar.accent.toString(16).padStart(6, '0');
+    if (this.avatarFailed) return;
+    if (!this.avatarRenderer) {
+      try {
+        this.avatarRenderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+      } catch (err) {
+        this.avatarFailed = true;
+        console.warn('[fragline] avatar preview disabled:', err.message);
+        return;
+      }
+      this.avatarRenderer.setSize(300, 420, false);
+      this.avatarScene = new THREE.Scene();
+      this.avatarScene.add(new THREE.HemisphereLight(0xffffff, 0x222222, 1.2));
+      const key = new THREE.DirectionalLight(0xffffff, 1.8); key.position.set(2, 4, 3); this.avatarScene.add(key);
+      this.avatarCamera = new THREE.PerspectiveCamera(35, 300 / 420, 0.1, 20);
+      this.avatarCamera.position.set(0, 1.2, 3.4);
+      this.avatarCamera.lookAt(0, 1, 0);
+      this.avatarRig = new CharacterRig(0x3a6ea5, 0xd8d8d8, 'A');
+      this.avatarScene.add(this.avatarRig.group);
+    }
+    this.avatarRig.group.children.forEach(() => {});
+    // recolor live
+    const color = parseInt(this.$('avatar-color').value.slice(1), 16);
+    const accent = parseInt(this.$('avatar-accent').value.slice(1), 16);
+    this.avatarRig.torso.material.color.set(color);
+    this.avatarRig.group.children[1].material.color.set(accent);
+  }
+  renderAvatar(dt) {
+    if (!this.avatarRenderer || !this.$('page-locker').classList.contains('active')) return;
+    this.avatarRig.group.rotation.y += dt * 0.6;
+    this.avatarRig.update(dt, { pos: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, vel: { x: 0, z: 0 }, alive: true, crouch: false });
+    this.avatarRenderer.render(this.avatarScene, this.avatarCamera);
+  }
+
+  // ---------------- shop ----------------
+  buildShop() {
+    const grid = this.$('shop-grid');
+    const profile = this.net.profile;
+    if (!profile) return;
+    grid.innerHTML = '';
+    // ONE shared offscreen renderer (browsers cap WebGL contexts ~16)
+    if (this.shopRendererUnavailable) return;
+    if (!this.shopRenderer) {
+      try {
+        this.shopRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+      } catch (err) {
+        this.shopRendererUnavailable = true;
+        console.warn('[fragline] shop previews disabled:', err.message);
+        return;
+      }
+      this.shopRenderer.setSize(220, 90, false);
+      this.shopScene = new THREE.Scene();
+      this.shopScene.add(new THREE.HemisphereLight(0xffffff, 0x222222, 1.2));
+      const l = new THREE.DirectionalLight(0xffffff, 1.5); l.position.set(1, 2, 2); this.shopScene.add(l);
+      this.shopCamera = new THREE.PerspectiveCamera(40, 220 / 90, 0.1, 10);
+      this.shopCamera.position.set(0.4, 0.2, 0.5); this.shopCamera.lookAt(0, 0, -0.05);
+    }
+    for (const w of WEAPON_LIST) {
+      w.skinColors.forEach((color, idx) => {
+        if (idx === 0) return; // default skin free
+        const owned = (profile.ownedSkins[w.id] || []).includes(idx);
+        const price = 200 + idx * 150;
+        const item = document.createElement('div');
+        item.className = 'shop-item';
+        item.innerHTML = `<h4>${w.name}</h4><div class="muted">Skin ${idx + 1}</div><canvas width="220" height="90"></canvas><div class="price">${owned ? 'Owned' : '◈ ' + price}</div>`;
+        const btn = document.createElement('button');
+        btn.className = 'btn small ' + (owned ? '' : 'primary');
+        btn.textContent = owned ? 'Equip Skin' : 'Buy';
+        btn.onclick = () => {
+          if (owned) { this.net.send({ t: 'setLoadout', loadout: { ...profile.loadout, skin: idx } }); this.toast('Skin equipped'); }
+          else this.net.send({ t: 'buySkin', weapon: w.id, skinIndex: idx });
+          this.audio.uiClick();
+        };
+        item.appendChild(btn);
+        grid.appendChild(item);
+        // render model with shared renderer, copy into item canvas
+        const model = buildWeaponModel(w.id, color);
+        model.rotation.y = 0.5;
+        this.shopScene.add(model);
+        this.shopRenderer.render(this.shopScene, this.shopCamera);
+        const c = item.querySelector('canvas');
+        c.getContext('2d').drawImage(this.shopRenderer.domElement, 0, 0);
+        this.shopScene.remove(model);
+      });
+    }
+  }
+
+  // ---------------- profile / friends / leaderboard ----------------
+  // ---------------- map voting ----------------
+  showMapVote(m) {
+    this.voteId = m.voteId;
+    this.voteOptions = m.options;
+    this.voteCounts = {};
+    this.voteEndsAt = m.endsAt;
+    const wrap = this.$('vote-options');
+    wrap.innerHTML = '';
+    for (const opt of m.options) {
+      const card = document.createElement('button');
+      card.className = 'vote-card';
+      card.dataset.map = opt.id;
+      card.innerHTML = `<div class="vote-name">${opt.name}</div>
+        <div class="muted">${opt.desc || ''}</div>
+        <div class="vote-count" data-count="${opt.id}">0 votes</div>`;
+      card.onclick = () => {
+        if (this.votedFor) return;
+        this.votedFor = opt.id;
+        this.net.send({ t: 'voteMap', map: opt.id });
+        wrap.querySelectorAll('.vote-card').forEach(c => c.classList.toggle('selected', c.dataset.map === opt.id));
+        this.audio.uiClick();
+      };
+      wrap.appendChild(card);
+    }
+    this.votedFor = null;
+    this.$('map-vote').classList.remove('hidden');
+    if (this.voteTicker) clearInterval(this.voteTicker);
+    this.voteTicker = setInterval(() => {
+      const left = Math.max(0, Math.ceil((this.voteEndsAt - Date.now()) / 1000));
+      const el = this.$('vote-timer');
+      if (el) el.textContent = left;
+      if (left <= 0 && this.voteTicker) { clearInterval(this.voteTicker); this.voteTicker = null; }
+    }, 200);
+  }
+
+  updateVoteCounts(m) {
+    if (m.voteId !== this.voteId) return;
+    this.voteCounts = m.counts || {};
+    for (const opt of this.voteOptions || []) {
+      const el = document.querySelector(`[data-count="${opt.id}"]`);
+      if (el) {
+        const n = this.voteCounts[opt.id] || 0;
+        el.textContent = n === 1 ? '1 vote' : `${n} votes`;
+      }
+    }
+  }
+
+  hideMapVote() {
+    if (this.voteTicker) { clearInterval(this.voteTicker); this.voteTicker = null; }
+    this.$('map-vote').classList.add('hidden');
+  }
+
+  // ---------------- statistics ----------------
+  renderStats() {
+    const p = this.net.profile;
+    if (!p) return;
+    const s = p.stats;
+    const acc = s.shotsFired ? (s.shotsHit / s.shotsFired) * 100 : 0;
+    const hs = s.kills ? (s.headshots / s.kills) * 100 : 0;
+    const kd = s.deaths ? s.kills / s.deaths : s.kills;
+    const wl = s.losses ? (s.wins / (s.wins + s.losses)) * 100 : (s.wins ? 100 : 0);
+    const ch = this.challenges;
+    const ach = this.achievements || [];
+    const unlockedCount = ach.filter(a => a.unlocked).length;
+    const last10 = p.recent.slice(0, 10);
+    this.$('stats-body').innerHTML = `
+      <div class="profile-grid">
+        <div class="panel"><h3>Combat</h3>
+          <div class="stat-row"><span>Kills</span><b>${s.kills}</b></div>
+          <div class="stat-row"><span>Deaths</span><b>${s.deaths}</b></div>
+          <div class="stat-row"><span>K/D Ratio</span><b>${kd.toFixed ? kd.toFixed(2) : kd}</b></div>
+          <div class="stat-row"><span>Headshot Rate</span><b>${hs.toFixed(1)}%</b></div>
+          <div class="stat-row"><span>Accuracy</span><b>${acc.toFixed(1)}%</b></div>
+          <div class="stat-row"><span>Shots Fired / Hit</span><b>${s.shotsFired} / ${s.shotsHit}</b></div>
+          <div class="stat-row"><span>Best Streak</span><b>${s.bestStreak || 0}</b></div>
+        </div>
+        <div class="panel"><h3>Career</h3>
+          <div class="big-stat">Level ${s.level}</div>
+          <div class="xp-bar"><div class="xp-fill" style="width:${Math.min(100, s.xp / (120 * Math.pow(s.level, 1.6)) * 100)}%"></div></div>
+          <div class="muted" style="margin-bottom:10px">${s.xp} / ${Math.floor(120 * Math.pow(s.level, 1.6))} XP</div>
+          <div class="stat-row"><span>Matches</span><b>${s.matches}</b></div>
+          <div class="stat-row"><span>Wins</span><b>${s.wins}</b></div>
+          <div class="stat-row"><span>Losses</span><b>${s.losses}</b></div>
+          <div class="stat-row"><span>Win Rate</span><b>${wl.toFixed(1)}%</b></div>
+          <div class="stat-row"><span>Credits</span><b>◈ ${s.credits}</b></div>
+        </div>
+        <div class="panel"><h3>Daily Challenges</h3>
+          ${ch ? `<div class="muted" style="margin-bottom:8px">Resets daily • ${ch.day}</div>` +
+            ch.list.map(c => {
+              const pct = Math.min(100, (c.progress / c.target) * 100);
+              return `<div class="challenge ${c.done ? 'done' : ''}">
+                <div class="stat-row"><span>${c.name}</span><b>${c.done ? '✓ ◈' + c.reward : '◈ ' + c.reward}</b></div>
+                <div class="xp-bar small"><div class="xp-fill" style="width:${pct}%"></div></div>
+              </div>`;
+            }).join('')
+          : '<div class="muted">Loading challenges…</div>'}
+        </div>
+        <div class="panel"><h3>Achievements <span class="muted">${unlockedCount}/${ach.length || 0}</span></h3>
+          ${ach.length ? ach.map(a => `<div class="achv ${a.unlocked ? 'unlocked' : ''}">
+            <div><b>${a.name}</b><div class="muted">${a.desc}</div></div>
+            <span class="pill">${a.unlocked ? '✓' : '◈ ' + a.reward}</span>
+          </div>`).join('') : '<div class="muted">Loading achievements…</div>'}
+        </div>
+        <div class="panel wide"><h3>Recent Form <span class="muted">last ${last10.length}</span></h3>
+          <div class="form-row">
+            ${last10.length ? last10.map(r => `<div class="form-chip ${r.result === 'WIN' ? 'win' : 'loss'}" title="${r.mode} ${r.kills}K/${r.deaths}D">${r.result === 'WIN' ? 'W' : 'L'}</div>`).join('') : '<div class="muted">No matches played yet.</div>'}
+          </div>
+        </div>
+      </div>`;
+  }
+
+  refreshProfileUI() {
+    const p = this.net.profile;
+    if (!p) return;
+    const s = p.stats;
+    this.$('tb-credits').textContent = `◈ ${s.credits}`;
+    this.$('tb-level').textContent = `LV ${s.level}`;
+    this.$('tb-name').textContent = p.username;
+    this.renderLoadoutBar();
+    // home
+    this.$('home-loadout').innerHTML = ['primary', 'secondary', 'melee'].map(slot =>
+      `<div><span>${slot}</span><b>${getWeapon(p.loadout[slot]).name}</b></div>`).join('') +
+      `<div><span>skin</span><b>#${(p.loadout.skin || 0) + 1}</b></div>`;
+    const kd = s.deaths ? (s.kills / s.deaths).toFixed(2) : s.kills;
+    this.$('home-career').innerHTML = `
+      <div class="big-stat">Level ${s.level}</div>
+      <div class="xp-bar"><div class="xp-fill" style="width:${Math.min(100, s.xp / (120 * Math.pow(s.level, 1.6)) * 100)}%"></div></div>
+      <div class="muted">${s.xp} XP to next level</div>
+      <div class="row" style="margin-top:10px;gap:18px">
+        <span>W <b>${s.wins}</b></span><span>L <b>${s.losses}</b></span><span>K <b>${s.kills}</b></span><span>D <b>${s.deaths}</b></span><span>K/D <b>${kd}</b></span>
+      </div>`;
+    this.$('daily-banner').classList.toggle('hidden', Date.now() - p.lastDaily < 20 * 3600 * 1000);
+    // profile page
+    this.$('profile-body').innerHTML = `
+      <div class="profile-grid">
+        <div class="panel"><h3>${p.username}</h3>
+          <div class="big-stat">Level ${s.level}</div>
+          <div class="xp-bar"><div class="xp-fill" style="width:${Math.min(100, s.xp / (120 * Math.pow(s.level, 1.6)) * 100)}%"></div></div>
+          <div class="muted">${s.xp} XP • ◈ ${s.credits} credits</div>
+          <div class="row" style="margin-top:12px;gap:16px">
+            <span>Wins <b>${s.wins}</b></span><span>Losses <b>${s.losses}</b></span><span>Kills <b>${s.kills}</b></span><span>Deaths <b>${s.deaths}</b></span><span>Headshots <b>${s.headshots}</b></span>
+          </div></div>
+        <div class="panel"><h3>Recent Matches</h3>
+          ${p.recent.length ? p.recent.map(r => `<div class="friend-row"><span>${r.mode} — ${r.result}</span><span class="muted">${r.kills}K / ${r.deaths}D</span></div>`).join('') : '<div class="muted">No matches yet. Hit Play!</div>'}
+        </div>
+        <div class="panel"><h3>Transactions</h3>
+          ${p.transactions.length ? p.transactions.map(t => `<div class="friend-row"><span>${t.note}</span><span style="color:${t.amount >= 0 ? 'var(--good)' : 'var(--danger)'}">${t.amount >= 0 ? '+' : ''}${t.amount} ◈</span></div>`).join('') : '<div class="muted">No transactions yet.</div>'}
+        </div>
+      </div>`;
+    // friends
+    this.$('friend-list').innerHTML = p.friends.length
+      ? p.friends.map(f => `<div class="friend-row"><span>${f}</span><button class="btn small ghost" data-unfriend="${f}">Remove</button></div>`).join('')
+      : '<div class="muted" style="padding:10px 0">No friends yet. Add players by username.</div>';
+    this.$('friend-list').querySelectorAll('[data-unfriend]').forEach(b => {
+      b.onclick = () => this.net.send({ t: 'removeFriend', username: b.dataset.unfriend });
+    });
+    this.buildArsenal();
+  }
+  renderLeaderboard(entries) {
+    const me = this.net.profile?.username;
+    const html = `<table class="board"><tr><th>#</th><th>Player</th><th>Level</th><th>Wins</th><th>Kills</th><th>K/D</th></tr>` +
+      entries.map((e, i) => `<tr class="${e.username === me ? 'me' : ''}"><td>${i + 1}</td><td>${e.username}</td><td>${e.level}</td><td>${e.wins}</td><td>${e.kills}</td><td>${e.kd}</td></tr>`).join('') + `</table>`;
+    this.$('leaderboard-body').innerHTML = html;
+    this.$('home-leaderboard').innerHTML = entries.slice(0, 5).map((e, i) => `<div><span>${i + 1}. ${e.username}</span><span>LV ${e.level}</span></div>`).join('');
+  }
+
+  // ---------------- settings ----------------
+  buildSettings() {
+    const s = this.settings;
+    const bind = (id, key, fmt = v => v) => {
+      const el = this.$(id);
+      el.value = s[key];
+      this.$(id + '-v') && (this.$(id + '-v').textContent = fmt(s[key]));
+      el.oninput = () => { s[key] = parseFloat(el.value); this.$(id + '-v') && (this.$(id + '-v').textContent = fmt(s[key])); this.saveSettings(); this.applySettings(); };
+    };
+    bind('set-sens', 'sens', v => v.toFixed(2));
+    bind('set-adssens', 'adsSens', v => v.toFixed(2));
+    bind('set-fov', 'fov', v => v);
+    bind('set-chsize', 'chSize', v => v);
+    bind('set-chgap', 'chGap', v => v);
+    bind('set-vol-master', 'volMaster', v => Math.round(v * 100) + '%');
+    bind('set-vol-sfx', 'volSfx', v => Math.round(v * 100) + '%');
+    bind('set-vol-music', 'volMusic', v => Math.round(v * 100) + '%');
+    bind('set-uiscale', 'uiscale', v => v.toFixed(2));
+    bind('set-vol-ui', 'volUi', v => Math.round(v * 100) + '%');
+    bind('set-hudscale', 'hudScale', v => v.toFixed(2));
+    this.$('set-invert').checked = s.invertY;
+    this.$('set-invert').onchange = e => { s.invertY = e.target.checked; this.saveSettings(); };
+    this.$('set-chcolor').value = s.chColor;
+    this.$('set-chcolor').oninput = e => { s.chColor = e.target.value; this.saveSettings(); };
+    this.$('set-shadows').checked = s.shadows;
+    this.$('set-shadows').onchange = e => { s.shadows = e.target.checked; this.saveSettings(); };
+    this.$('set-particles').checked = s.particles;
+    this.$('set-particles').onchange = e => { s.particles = e.target.checked; this.saveSettings(); this.applySettings(); };
+    // graphics quality / render scale / frame cap
+    const sel = (id, key, parse = String) => {
+      const el = this.$(id);
+      if (!el) return;
+      el.value = String(s[key]);
+      el.onchange = () => { s[key] = parse(el.value); this.saveSettings(); this.applySettings(); };
+    };
+    sel('set-quality', 'quality');
+    sel('set-scheme', 'scheme');
+    sel('set-textscale', 'textScale');
+    bind('set-touchsens', 'touchSens', v => v.toFixed(2));
+    bind('set-padsens', 'padSens', v => v.toFixed(1));
+    bind('set-paddeadzone', 'padDeadzone', v => v.toFixed(2));
+    bind('set-uiscale2', 'uiscale', v => v.toFixed(2));
+    sel('set-renderscale', 'renderScale', parseFloat);
+    sel('set-fpscap', 'fpsCap', parseInt);
+    sel('set-enemycolor', 'enemyColor');
+    const tog = (id, key, after) => {
+      const el = this.$(id);
+      if (!el) return;
+      el.checked = !!s[key];
+      el.onchange = () => { s[key] = el.checked; this.saveSettings(); this.applySettings(); after && after(); };
+    };
+    tog('set-showfps', 'showFps');
+    tog('set-dynamicres', 'dynamicRes');
+    tog('set-contrast', 'contrast');
+    tog('set-battery', 'battery');
+    this.$('set-touchcontrols').checked = s.touchControls !== false && s.touchControls !== 'off';
+    this.$('set-touchcontrols').onchange = (e) => {
+      s.touchControls = e.target.checked ? 'on' : 'off';
+      this.saveSettings(); this.applySettings();
+    };
+    this.$('set-touch-layout').onclick = () => {
+      this.audio.uiClick();
+      window.dispatchEvent(new CustomEvent('fragline-touch-layout'));
+    };
+    this.$('set-touch-reset').onclick = () => {
+      this.audio.uiClick();
+      window.dispatchEvent(new CustomEvent('fragline-touch-reset'));
+    };
+    tog('set-killfeed', 'killfeed');
+    tog('set-vignette', 'vignette');
+    tog('set-bob', 'bob');
+    this.$('set-shadows').onchange = e => { s.shadows = e.target.checked; this.saveSettings(); this.applySettings(); };
+    this.$('set-fullscreen').onclick = async () => {
+      try {
+        if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
+        else await document.exitFullscreen();
+        this.audio.uiClick();
+      } catch (err) {
+        this.toast('Fullscreen was blocked by the browser');
+      }
+    };
+    // keybinds
+    const list = this.$('keybind-list');
+    list.innerHTML = '';
+    for (const [action, label] of Object.entries(KEY_LABELS)) {
+      const row = document.createElement('div');
+      row.className = 'kb-row';
+      row.innerHTML = `<span>${label}</span>`;
+      const btn = document.createElement('button');
+      btn.className = 'kb-btn'; btn.textContent = this.keybinds[action];
+      btn.onclick = () => {
+        btn.classList.add('listening'); btn.textContent = 'press key…';
+        const handler = (e) => {
+          e.preventDefault();
+          this.keybinds[action] = e.code;
+          btn.textContent = e.code; btn.classList.remove('listening');
+          window.removeEventListener('keydown', handler, true);
+          this.saveSettings();
+          window.dispatchEvent(new CustomEvent('fragline-settings', { detail: this.settings }));
+        };
+        window.addEventListener('keydown', handler, true);
+      };
+      row.appendChild(btn);
+      list.appendChild(row);
+    }
+  }
+  showDetectedHardware(caps) {
+    const el = this.$('set-detected');
+    if (!el || !caps) return;
+    const gpu = (caps.gpu || '').replace(/ANGLE \(|\)/g, '').slice(0, 46);
+    el.textContent = `Detected: ${caps.platform} · ${caps.formFactor} · ${caps.tier} tier` +
+      (gpu ? ` · ${gpu}` : '') + (caps.cores ? ` · ${caps.cores} cores` : '');
+  }
+
+  applySettings() {
+    document.documentElement.style.setProperty('--uiscale', this.settings.uiscale);
+    this.audio.setVolumes({
+      master: this.settings.volMaster, sfx: this.settings.volSfx,
+      music: this.settings.volMusic, ui: this.settings.volUi,
+    });
+    document.documentElement.style.setProperty('--hudscale', this.settings.hudScale);
+    document.body.dataset.quality = this.settings.quality;
+    document.body.dataset.showfps = this.settings.showFps ? '1' : '0';
+    document.body.dataset.killfeed = this.settings.killfeed === false ? '0' : '1';
+    document.body.dataset.vignette = this.settings.vignette === false ? '0' : '1';
+    document.documentElement.dataset.textscale = this.settings.textScale || 'normal';
+    document.documentElement.dataset.contrast = this.settings.contrast ? 'high' : 'normal';
+    document.body.dataset.hudscale = this.settings.hudScale;
+    localStorage.setItem('fragline-settings', JSON.stringify(this.settings));
+    localStorage.setItem('fragline-keybinds', JSON.stringify(this.keybinds));
+    window.dispatchEvent(new CustomEvent('fragline-settings', { detail: this.settings }));
+  }
+  saveSettings() {
+    this.applySettings();
+    this.net.send({ t: 'saveSettings', settings: this.settings });
+  }
+}

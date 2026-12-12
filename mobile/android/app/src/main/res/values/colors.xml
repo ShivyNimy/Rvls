@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- FRAGLINE palette: one source for native chrome and the WebView -->
+    <color name="fragline_bg">#0b0e14</color>
+    <color name="fragline_panel">#10151f</color>
+    <color name="fragline_cyan">#5ac8ff</color>
+    <color name="fragline_orange">#ffb347</color>
+    <!-- ic_launcher_background is defined in ic_launcher_background.xml -->
+    <color name="colorPrimary">#5ac8ff</color>
+    <color name="colorPrimaryDark">#0b0e14</color>
+    <color name="colorAccent">#ffb347</color>
+</resources>

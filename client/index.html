@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0e14">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="FRAGLINE">
+<meta name="application-name" content="FRAGLINE">
+<meta name="description" content="FRAGLINE — competitive arena FPS. One account, one network, every device.">
+<title>FRAGLINE — Competitive FPS</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon-192.png" sizes="192x192">
+<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<link rel="stylesheet" href="/css/style.css">
+<script type="importmap">
+{ "imports": { "three": "/vendor/three.module.js", "shared/": "/shared/" } }
+</script>
+</head>
+<body>
+<div id="app">
+
+  <!-- ============ BOOT ============ -->
+  <section id="screen-boot" class="screen active">
+    <div class="boot-wrap">
+      <div class="logo">FRAG<span>LINE</span></div>
+      <div class="tagline">Competitive arena FPS</div>
+      <div class="boot-bar"><div id="boot-fill"></div></div>
+      <div id="boot-label" class="boot-label">Starting…</div>
+      <div id="boot-detail" class="boot-detail"></div>
+      <div id="boot-pct" class="boot-pct">0%</div>
+      <div id="boot-error" class="boot-error hidden">
+        <h3 data-role="title">Startup problem</h3>
+        <p data-role="message"></p>
+        <div id="boot-server-row" class="row hidden">
+          <input id="boot-server" class="field inline" placeholder="Server address (host:port)">
+          <button id="boot-server-apply" class="btn small">Use this server</button>
+        </div>
+        <div class="row">
+          <button id="boot-retry" class="btn primary">Retry</button>
+        </div>
+        <p class="muted small">The desktop and mobile builds connect to the same server as the browser build.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ LOGIN ============ -->
+  <section id="screen-login" class="screen">
+    <div class="login-wrap">
+      <div class="logo">FRAG<span>LINE</span></div>
+      <div class="tagline">Competitive arena FPS</div>
+      <div class="login-card">
+        <div class="tabs">
+          <button id="tab-login" class="tab active">Sign In</button>
+          <button id="tab-register" class="tab">Create Account</button>
+          <button id="tab-guest" class="tab">Guest</button>
+        </div>
+        <input id="login-user" class="field" placeholder="Username (3-16 chars)" maxlength="16" autocomplete="off">
+        <input id="login-pass" class="field" type="password" placeholder="Password">
+        <button id="login-btn" class="btn primary big">Enter FRAGLINE</button>
+        <div id="login-error" class="error"></div>
+        <div class="login-hint">Progress, credits and loadouts are saved to your account.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ APP SHELL ============ -->
+  <section id="screen-app" class="screen">
+    <header id="topbar">
+      <div class="logo small">FRAG<span>LINE</span></div>
+      <nav id="mainnav">
+        <button data-nav="home" class="navbtn active">Home</button>
+        <button data-nav="play" class="navbtn">Play</button>
+        <button data-nav="arsenal" class="navbtn">Arsenal</button>
+        <button data-nav="locker" class="navbtn">Locker</button>
+        <button data-nav="shop" class="navbtn">Shop</button>
+        <button data-nav="friends" class="navbtn">Friends</button>
+        <button data-nav="profile" class="navbtn">Profile</button>
+        <button data-nav="stats" class="navbtn">Statistics</button>
+        <button data-nav="leaderboard" class="navbtn">Ranks</button>
+        <button data-nav="settings" class="navbtn">Settings</button>
+      </nav>
+      <div id="app-banners">
+        <div id="conn-banner" class="app-banner hidden">
+          <span id="conn-text">Connection lost — reconnecting…</span>
+          <button id="conn-retry" class="btn small">Retry now</button>
+        </div>
+        <div id="update-banner" class="app-banner update hidden">
+          <span id="update-text"></span>
+          <span id="update-notes" class="muted"></span>
+          <button id="update-reload" class="btn small primary">Update</button>
+          <button id="update-dismiss" class="btn small ghost">Later</button>
+        </div>
+        <div id="install-banner" class="app-banner hidden">
+          <span>Install FRAGLINE for a full-screen app experience.</span>
+          <button id="install-btn" class="btn small primary">Install</button>
+          <button id="install-dismiss" class="btn small ghost">Not now</button>
+        </div>
+      </div>
+      <div id="topbar-user">
+        <span id="tb-credits" class="pill">◈ 0</span>
+        <span id="tb-level" class="pill">LV 1</span>
+        <span id="tb-name">Player</span>
+        <button id="logout-btn" class="btn ghost small">Logout</button>
+      </div>
+    </header>
+
+    <main id="pages">
+      <!-- HOME -->
+      <div id="page-home" class="page active">
+        <div class="hero">
+          <h1>FRAGLINE</h1>
+          <p>Duels, team battles and free-for-alls across original arenas. Climb the ladder, earn credits, unlock skins.</p>
+          <div class="hero-actions">
+            <button class="btn primary big" data-nav="play">Play Now</button>
+            <button class="btn" data-nav="arsenal">Open Arsenal</button>
+          </div>
+          <div id="daily-banner" class="daily-banner hidden">
+            <span>Daily reward ready</span><button id="claim-daily" class="btn primary small">Claim +250 ◈</button>
+          </div>
+        </div>
+        <div class="home-grid">
+          <div class="panel"><h3>Your Loadout</h3><div id="home-loadout" class="loadout-summary"></div>
+            <button class="btn small" data-nav="arsenal">Edit Loadout</button></div>
+          <div class="panel"><h3>Career</h3><div id="home-career"></div>
+            <button class="btn small" data-nav="profile">Full Profile</button></div>
+          <div class="panel"><h3>Leaderboard</h3><div id="home-leaderboard" class="mini-board"></div>
+            <button class="btn small" data-nav="leaderboard">View All</button></div>
+        </div>
+      </div>
+
+      <!-- PLAY -->
+      <div id="page-play" class="page">
+        <h2>Select Mode</h2>
+        <div id="mode-grid" class="mode-grid"></div>
+        <div id="queue-panel" class="panel hidden">
+          <h3 id="queue-title">Finding match…</h3>
+          <div class="queue-status" id="queue-status">Searching for players</div>
+          <button id="cancel-queue" class="btn danger">Cancel</button>
+        </div>
+        <div class="panel" id="private-panel">
+          <h3>Private Match</h3>
+          <div id="private-info" class="muted">Host a match with bots, then share the code with friends.</div>
+          <div class="row">
+            <select id="private-mode" class="field inline"></select>
+            <button id="private-create" class="btn small primary">Host Private Match</button>
+            <input id="private-code" class="field inline" placeholder="Match code">
+            <button id="private-join" class="btn small">Join</button>
+          </div>
+          <div id="private-code-display" class="muted"></div>
+        </div>
+        <div class="panel" id="party-panel">
+          <h3>Party</h3>
+          <div id="party-info">Solo — create or join a party to queue together.</div>
+          <div class="row">
+            <button id="party-create" class="btn small">Create Party</button>
+            <input id="party-code" class="field inline" placeholder="Party code">
+            <button id="party-join" class="btn small">Join</button>
+            <button id="party-leave" class="btn small ghost hidden">Leave Party</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ARSENAL -->
+      <div id="page-arsenal" class="page">
+        <h2>Arsenal</h2>
+        <div id="loadout-bar" class="loadout-bar"></div>
+        <div class="arsenal-layout">
+          <div id="weapon-list" class="weapon-list"></div>
+          <div class="weapon-detail">
+            <canvas id="weapon-preview" width="520" height="300"></canvas>
+            <h3 id="wd-name"></h3>
+            <div id="wd-cat" class="muted"></div>
+            <div id="wd-stats" class="stat-bars"></div>
+            <div class="row">
+              <button id="wd-equip" class="btn primary small">Equip</button>
+              <button id="wd-inspect" class="btn small">Inspect</button>
+              <button id="wd-skin-prev" class="btn small ghost">◀ Skin</button>
+              <span id="wd-skin-name"></span>
+              <button id="wd-skin-next" class="btn small ghost">Skin ▶</button>
+            </div>
+            <div id="wd-owned" class="muted"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- LOCKER -->
+      <div id="page-locker" class="page">
+        <h2>Locker — Avatar</h2>
+        <div class="locker-layout">
+          <canvas id="avatar-preview" width="300" height="420"></canvas>
+          <div class="panel">
+            <h3>Colors</h3>
+            <label>Body color <input type="color" id="avatar-color"></label>
+            <label>Accent color <input type="color" id="avatar-accent"></label>
+            <button id="avatar-save" class="btn primary small">Save Avatar</button>
+            <p class="muted">Your avatar colors show to teammates and opponents in every match.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- SHOP -->
+      <div id="page-shop" class="page">
+        <h2>Shop — Weapon Skins</h2>
+        <div id="shop-grid" class="shop-grid"></div>
+      </div>
+
+      <!-- FRIENDS -->
+      <div id="page-friends" class="page">
+        <h2>Friends</h2>
+        <div class="panel">
+          <div class="row">
+            <input id="friend-name" class="field inline" placeholder="Username">
+            <button id="friend-add" class="btn primary small">Add Friend</button>
+          </div>
+          <div id="friend-list"></div>
+        </div>
+      </div>
+
+      <!-- PROFILE -->
+      <div id="page-profile" class="page">
+        <h2>Profile</h2>
+        <div id="profile-body"></div>
+      </div>
+
+      <!-- LEADERBOARD -->
+      <div id="page-leaderboard" class="page">
+        <h2>Leaderboard</h2>
+        <div id="leaderboard-body"></div>
+      </div>
+
+      <!-- STATISTICS -->
+      <div id="page-stats" class="page">
+        <h2>Statistics</h2>
+        <div id="stats-body"></div>
+      </div>
+
+      <!-- SETTINGS -->
+      <div id="page-settings" class="page">
+        <h2>Settings</h2>
+        <div class="settings-grid">
+          <div class="panel"><h3>Camera &amp; Controls</h3>
+            <label>Sensitivity <input type="range" id="set-sens" min="0.2" max="4" step="0.05"> <span id="set-sens-v"></span></label>
+            <label>ADS Sensitivity <input type="range" id="set-adssens" min="0.2" max="3" step="0.05"> <span id="set-adssens-v"></span></label>
+            <label>Field of View <input type="range" id="set-fov" min="70" max="110" step="1"> <span id="set-fov-v"></span></label>
+            <label>Invert Y <input type="checkbox" id="set-invert"></label>
+            <label>Crosshair size <input type="range" id="set-chsize" min="2" max="14" step="1"> <span id="set-chsize-v"></span></label>
+            <label>Crosshair gap <input type="range" id="set-chgap" min="0" max="16" step="1"> <span id="set-chgap-v"></span></label>
+            <label>Crosshair color <input type="color" id="set-chcolor"></label>
+          </div>
+          <div class="panel"><h3>Audio</h3>
+            <label>Master <input type="range" id="set-vol-master" min="0" max="1" step="0.05"> <span id="set-vol-master-v"></span></label>
+            <label>Effects <input type="range" id="set-vol-sfx" min="0" max="1" step="0.05"> <span id="set-vol-sfx-v"></span></label>
+            <label>Music <input type="range" id="set-vol-music" min="0" max="1" step="0.05"> <span id="set-vol-music-v"></span></label>
+            <label>Interface <input type="range" id="set-vol-ui" min="0" max="1" step="0.05"> <span id="set-vol-ui-v"></span></label>
+          </div>
+          <div class="panel"><h3>Key Bindings</h3><div id="keybind-list"></div>
+            <p class="muted">Click a binding, then press a key. Defaults shown.</p>
+          </div>
+          <div class="panel"><h3>Graphics</h3>
+            <label>Graphics preset
+              <select id="set-quality">
+                <option value="auto">Auto (detect)</option>
+                <option value="verylow">Very Low</option>
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="ultra">Ultra</option>
+              </select>
+            </label>
+            <label>Dynamic resolution <input type="checkbox" id="set-dynamicres"></label>
+            <div id="set-detected" class="muted small"></div>
+            <label>Render scale
+              <select id="set-renderscale">
+                <option value="0.6">60%</option>
+                <option value="0.75">75%</option>
+                <option value="1">100%</option>
+              </select>
+            </label>
+            <label>Frame cap
+              <select id="set-fpscap">
+                <option value="0">Unlimited</option>
+                <option value="60">60 FPS</option>
+                <option value="90">90 FPS</option>
+                <option value="120">120 FPS</option>
+                <option value="144">144 FPS</option>
+              </select>
+            </label>
+            <label>Shadows <input type="checkbox" id="set-shadows"></label>
+            <label>Particles <input type="checkbox" id="set-particles"></label>
+            <label>UI scale <input type="range" id="set-uiscale" min="0.8" max="1.4" step="0.05"> <span id="set-uiscale-v"></span></label>
+            <label>Show FPS <input type="checkbox" id="set-showfps"></label>
+            <button id="set-fullscreen" class="btn small">Toggle Fullscreen</button>
+            <p class="muted">Frame pacing follows your display refresh; the cap above limits render rate.</p>
+          </div>
+          <div class="panel"><h3>Device &amp; Accessibility</h3>
+            <label>Control scheme
+              <select id="set-scheme">
+                <option value="auto">Auto detect</option>
+                <option value="kbm">Keyboard &amp; mouse</option>
+                <option value="touch">Touch</option>
+                <option value="gamepad">Gamepad</option>
+              </select>
+            </label>
+            <label>Show touch controls <input type="checkbox" id="set-touchcontrols"></label>
+            <label class="settings-row"><span>Touch look sensitivity</span>
+              <input type="range" id="set-touchsens" min="0.2" max="3" step="0.05"> <span id="set-touchsens-v"></span>
+            </label>
+            <label class="settings-row"><span>Gamepad sensitivity</span>
+              <input type="range" id="set-padsens" min="0.5" max="8" step="0.1"> <span id="set-padsens-v"></span>
+            </label>
+            <label class="settings-row"><span>Gamepad deadzone</span>
+              <input type="range" id="set-paddeadzone" min="0" max="0.45" step="0.01"> <span id="set-paddeadzone-v"></span>
+            </label>
+            <label>Text size
+              <select id="set-textscale">
+                <option value="normal">Normal</option>
+                <option value="large">Large</option>
+                <option value="xl">Extra large</option>
+              </select>
+            </label>
+            <label>High contrast <input type="checkbox" id="set-contrast"></label>
+            <label>Battery saver <input type="checkbox" id="set-battery"></label>
+            <label class="settings-row"><span>Zoom (interface scale)</span>
+              <input type="range" id="set-uiscale2" min="0.8" max="1.4" step="0.05"> <span id="set-uiscale2-v"></span>
+            </label>
+            <div class="row"><button id="set-touch-layout" class="btn small">Edit touch layout</button>
+              <button id="set-touch-reset" class="btn small ghost">Reset layout</button></div>
+          </div>
+          <div class="panel"><h3>Gameplay &amp; HUD</h3>
+            <label>HUD scale <input type="range" id="set-hudscale" min="0.8" max="1.4" step="0.05"> <span id="set-hudscale-v"></span></label>
+            <label>Enemy highlight
+              <select id="set-enemycolor">
+                <option value="#ff6b6b">Red</option>
+                <option value="#ffb347">Orange</option>
+                <option value="#7dd87d">Green</option>
+                <option value="#5ac8ff">Cyan</option>
+              </select>
+            </label>
+            <label>Kill feed <input type="checkbox" id="set-killfeed"></label>
+            <label>Damage vignette <input type="checkbox" id="set-vignette"></label>
+            <label>View bob <input type="checkbox" id="set-bob"></label>
+          </div>
+        </div>
+      </div>
+
+      <!-- MAP VOTE -->
+      <div id="map-vote" class="modal hidden">
+        <div class="modal-card wide">
+          <h3>Vote for the next map</h3>
+          <div class="muted">Majority wins — ties are decided at random.</div>
+          <div id="vote-options" class="vote-grid"></div>
+          <div class="vote-status"><span id="vote-timer">8</span>s remaining</div>
+        </div>
+      </div>
+    </main>
+  </section>
+
+  <!-- ============ GAME ============ -->
+  <section id="screen-game" class="screen">
+    <canvas id="game-canvas"></canvas>
+    <div id="hud">
+      <div id="crosshair"></div>
+      <div id="hitmarker"></div>
+      <div id="hud-top">
+        <div id="hud-score"><span id="score-a">0</span><span class="score-sep">—</span><span id="score-b">0</span></div>
+        <div id="hud-timer">5:00</div>
+        <div id="hud-mode">1v1</div>
+      </div>
+      <button id="hud-pause" class="hud-pause" aria-label="Pause">II</button>
+      <div id="killfeed"></div>
+      <div id="hud-bottom-left">
+        <div id="hud-hp"><span id="hp-num">100</span><div class="hp-bar"><div id="hp-fill"></div></div></div>
+        <div id="hud-state"></div>
+        <div id="fps-counter" class="hidden">60 FPS</div>
+      </div>
+      <div id="hud-bottom-right">
+        <div id="hud-weapon">VK-7</div>
+        <div id="hud-ammo"><span id="ammo-mag">30</span><span class="ammo-sep">/</span><span id="ammo-reserve">120</span></div>
+        <div id="hud-slots"></div>
+      </div>
+      <div id="damage-vignette"></div>
+      <div id="reload-indicator" class="hidden">RELOADING</div>
+      <div id="respawn-overlay" class="hidden"><div>Eliminated — respawning…</div></div>
+      <div id="match-banner" class="hidden"></div>
+    </div>
+
+    <!-- ============ PAUSE / QUICK SETTINGS ============ -->
+    <div id="pause-menu" class="hidden">
+      <div class="pause-card">
+        <h2>Paused</h2>
+        <div id="pause-reason" class="muted"></div>
+        <div class="row wrap">
+          <button id="pause-resume" class="btn primary big">Resume</button>
+        </div>
+        <div class="pause-grid">
+          <label>Sensitivity <input type="range" id="pause-sens" min="0.2" max="4" step="0.05"> <span id="pause-sens-v"></span></label>
+          <label>FOV <input type="range" id="pause-fov" min="70" max="110" step="1"> <span id="pause-fov-v"></span></label>
+          <label>Graphics
+            <select id="pause-quality">
+              <option value="auto">Auto</option>
+              <option value="verylow">Very Low</option>
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+              <option value="ultra">Ultra</option>
+            </select>
+          </label>
+          <label>Master volume <input type="range" id="pause-vol" min="0" max="1" step="0.05"> <span id="pause-vol-v"></span></label>
+          <label class="row-inline"><span>Show FPS</span> <input type="checkbox" id="pause-fps"></label>
+          <label class="row-inline"><span>Battery saver</span> <input type="checkbox" id="pause-battery"></label>
+        </div>
+        <div class="row wrap">
+          <button id="pause-touch-layout" class="btn small">Edit touch layout</button>
+          <button id="pause-touch-toggle" class="btn small">Toggle touch controls</button>
+          <button id="pause-leave" class="btn small danger">Leave match</button>
+        </div>
+        <p class="muted small">Progress is saved on the server — leaving costs nothing but this match.</p>
+      </div>
+    </div>
+    <div id="match-end" class="hidden">
+      <div class="match-end-card">
+        <h2 id="me-title">VICTORY</h2>
+        <div id="me-score"></div>
+        <div id="me-rewards"></div>
+        <table id="me-table"></table>
+        <div class="row center">
+          <button id="me-rematch" class="btn primary">Rematch</button>
+          <button id="me-leave" class="btn">Leave Match</button>
+        </div>
+      </div>
+    </div>
+    <div id="click-to-play" class="hidden"><div class="ctp-card">Click to play<span>Pointer lock required — ESC pauses</span></div></div>
+  </section>
+
+  <div id="toasts"></div>
+</div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
