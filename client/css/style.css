@@ -103,7 +103,33 @@ button { font-family: inherit; cursor: pointer; }
 
 /* ---------- locker / shop ---------- */
 .locker-layout { display: grid; grid-template-columns: 320px 1fr; gap: 18px; }
-#avatar-preview { background: radial-gradient(200px 260px at 50% 40%, #232c3e, #0d1119); border-radius: 12px; border: 1px solid var(--line); }
+/* Locker: colour card instead of a rendered stand-in player */
+.avatar-card {
+  position: relative;
+  width: 300px; height: 420px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 22px;
+  background: radial-gradient(220px 300px at 50% 35%, #232c3e, #0d1119);
+  border-radius: 12px; border: 1px solid var(--line);
+  overflow: hidden;
+}
+.avatar-card::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(160deg, rgba(255,255,255,.06), transparent 45%);
+  pointer-events: none;
+}
+.avatar-card-figure {
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  filter: drop-shadow(0 12px 28px rgba(0,0,0,.55));
+}
+.ac-chip { display: block; border-radius: 8px; transition: background .18s ease; }
+.ac-visor { width: 84px; height: 26px; background: #3a6ea5; }
+.ac-body { width: 132px; height: 150px; background: #3a6ea5; border-radius: 18px; }
+.ac-accent { width: 132px; height: 22px; background: #d8d8d8; }
+.avatar-card-label {
+  font-size: 11px; letter-spacing: .22em; color: var(--muted, #8b95a7);
+  text-transform: uppercase;
+}
 .shop-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
 .shop-item { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
 .shop-item h4 { margin-bottom: 4px; }
@@ -135,7 +161,7 @@ table.board tr.me td { color: var(--accent2); font-weight: 700; }
 #game-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 #hud { position: absolute; inset: 0; pointer-events: none; font-family: inherit; }
 #crosshair { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
-#crosshair .ch { position: absolute; background: #fff; box-shadow: 0 0 3px #000; }
+#crosshair .ch { box-shadow: 0 0 2px rgba(0,0,0,.85), 0 0 1px rgba(0,0,0,.9); position: absolute; background: #fff; box-shadow: 0 0 3px #000; }
 #hitmarker { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; transform: translate(-50%, -50%) rotate(45deg); opacity: 0; }
 #hitmarker::before, #hitmarker::after { content: ''; position: absolute; background: #fff; }
 #hitmarker::before { left: 12px; top: 0; width: 2px; height: 26px; }
@@ -416,3 +442,41 @@ html[data-contrast="high"] .app-banner { border-width: 2px; }
 
 /* hide the pointer-lock prompt where there is no mouse */
 html[data-scheme="touch"] #click-to-play { display: none; }
+
+
+/* ============================================================
+   Phase 22 visual polish — deeper panels, crisper controls
+   ============================================================ */
+:root {
+  --accent-glow: rgba(96, 165, 250, .35);
+  --panel-glow: 0 18px 40px -22px rgba(0, 0, 0, .9);
+}
+.panel {
+  box-shadow: var(--panel-glow);
+  background-image: linear-gradient(180deg, rgba(255,255,255,.035), rgba(255,255,255,0));
+}
+.btn.primary {
+  background-image: linear-gradient(180deg, #3b82f6, #2563eb);
+  box-shadow: 0 6px 18px -8px var(--accent-glow), inset 0 1px 0 rgba(255,255,255,.22);
+  transition: transform .12s ease, box-shadow .18s ease, filter .18s ease;
+}
+.btn.primary:hover { transform: translateY(-1px); filter: brightness(1.06); }
+.btn.primary:active { transform: translateY(0); }
+.btn.small { border-radius: 8px; }
+.shop-item {
+  box-shadow: var(--panel-glow);
+  transition: transform .16s ease, border-color .16s ease;
+}
+.shop-item:hover { transform: translateY(-2px); border-color: rgba(96,165,250,.55); }
+.shop-item canvas { border-radius: 8px; background: radial-gradient(120px 60px at 50% 40%, #1b2331, #0b0e14); }
+#weapon-preview {
+  border-radius: 12px;
+  background: radial-gradient(260px 160px at 50% 38%, #1b2331, #0b0e14);
+  border: 1px solid var(--line);
+}
+/* HUD: readable ammo/health with a low-state pulse */
+#ammo.low, .hud-ammo.low { color: #ff8f6b; animation: ammoPulse 1s ease-in-out infinite; }
+@keyframes ammoPulse { 0%,100% { opacity: 1; } 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) {
+  .btn.primary, .shop-item, #ammo.low, .hud-ammo.low { transition: none; animation: none; }
+}

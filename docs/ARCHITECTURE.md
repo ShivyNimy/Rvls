@@ -11,9 +11,11 @@ Browser client (Three.js)                      Node server (ws)
 │  ├ player.js   movement/cam  │              │  ├ combat validation       │
 │  ├ animator.js weapon states │              │  ├ matchmaking + map vote  │
 │  ├ viewmodel.js 3D models    │              │  ├ bots                    │
-│  ├ world.js  maps/rigs/FX    │              │  ├ progression.js          │
-│  ├ hud.js    combat feedback │              │  └ db.js  persistence      │
-│  ├ ui.js     menus/arsenal   │              └────────────────────────────┘
+│  ├ materials.js  PBR + IBL   │              │  ├ progression.js          │
+│  ├ postfx.js     bloom/ACES  │              │  ├ combat + room tick      │
+│  ├ world.js  maps/rigs/FX    │              │  └ db.js  persistence      │
+│  ├ hud.js    combat feedback │              └────────────────────────────┘
+│  ├ ui.js     menus/arsenal   │
 │  ├ audio.js  procedural SFX  │                     shared/ (both sides)
 │  ├ net.js    transport       │                     ├ weapons.js  stats
 │  └ devtools.js diagnostics   │                     ├ maps.js     geometry
@@ -43,6 +45,54 @@ Browser client (Three.js)                      Node server (ws)
 6. Server broadcasts `state` snapshots at 20 Hz (positions, hp, score, timer).
 7. Server replies `ammo`, `hit`, `hurt`, `kill`, `dryfire`, `respawn`.
 8. Win condition → `matchEnd` (results, rewards) + fresh `profile`.
+
+## Rendering pipeline (phase 22)
+
+```
+map data (shared/maps.js)                per-frame
+  boxes[] + lights[] + sky/fog     ┌──────────────────────────────────────┐
+        │                          │ world.update(dt, playerPos)          │
+        ▼                          │   sun follows the player (1 shadow)  │
+  materials.js                     │   accent light flicker              │
+  ├ generateSurface() × 12  ──▶ shared texture cache (kind:seed:size)     │
+  ├ MaterialLibrary.get()   ──▶ MeshStandardMaterial (albedo/orm/normal)  │
+  ├ bakeVertexAO()          ──▶ vertex colours + uv1 alias                │
+  └ buildEnvironment()      ──▶ PMREM → scene.environment                 │
+        │                          │                                      │
+        ▼                          ▼                                      │
+  world.js buildWorld()  ──▶ group: ground, boxes, props, dust, lights    │
+                                                                          │
+  camera + viewmodel.js ──▶ scene ──▶ postfx.js ──▶ canvas                │
+                                      ├ sceneRT (half float, MSAA)        │
+                                      ├ bright pass (threshold + knee)    │
+                                      ├ 2× separable gaussian (half res)  │
+                                      └ composite: bloom + ACES + sRGB    │
+                                        + vignette (bloom presets only)   │
+```
+
+* **Materials** — `MaterialLibrary` generates tileable albedo/ORM/normal sets
+  from value-noise fields, packs AO/roughness/metalness into one ORM texture,
+  and caches both textures (module level, shared across matches) and materials
+  (per recipe+options). Resolution follows the preset: 64 px on Very Low up to
+  512 px for ground surfaces on Ultra; small props get half, weapon materials a
+  quarter.
+* **Ambient occlusion** — `bakeVertexAO` fires a cosine-weighted ray fan from
+  every vertex against the map's collision boxes (the box owning the mesh is
+  excluded) and writes the result into vertex colours, which multiply the
+  albedo. Real contact darkening in corners, no per-frame cost.
+* **Lighting** — one shadow-casting directional sun whose ortho frustum is
+  re-centred on the player every frame (so shadow texels stay small), a
+  hemisphere light for sky/ground bounce, a small ambient lift, and up to five
+  art-directed point lights per map with optional fire flicker.
+* **Post processing** — `postfx.js` is self-contained (no `three/examples`
+  imports) so it works against the vendored build: HDR target → bright pass →
+  two gaussian iterations → composite with ACES tone mapping, exposure and
+  vignette. Tone mapping lives in exactly one place: the composite shader when
+  bloom is on, the renderer when it is off.
+* **Quality gating** — every expensive path is a flag in `graphics.js`
+  (`shadows`, `shadowMapSize`, `textures`, `textureSize`, `accentLights`, `ibl`,
+  `bloom`, `ao`, `particles`, `antialias`). Changing a preset rebuilds the world
+  visuals and reconfigures post processing without touching the match state.
 
 ## Client subsystems
 

@@ -5,7 +5,7 @@
 // /api/) is never cached. Bump CACHE_VERSION to invalidate.
 // ============================================================
 
-const CACHE_VERSION = 'fragline-v1.1.0';
+const CACHE_VERSION = 'fragline-v1.1.1';
 const SHELL = [
   '/',
   '/index.html',

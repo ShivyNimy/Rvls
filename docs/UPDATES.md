@@ -1,5 +1,29 @@
 # FRAGLINE — updates
 
+## Release notes — unreleased (renderer rewrite, phase 22)
+
+Shipped on the same `1.1.0` data version; no protocol or save changes.
+
+* **Real materials.** Every surface in the game is generated at load from noise
+  fields: albedo, roughness/metalness (ORM) and normal maps, with contact
+  ambient occlusion baked into the geometry. Metals, painted steel, containers,
+  timber, asphalt, grating, concrete, tile and sand all behave differently.
+* **Real lighting.** The sky is generated per map and pre-filtered into an
+  environment map, so metals reflect the level's own sky. One shadow-casting
+  sun follows the player for crisp contact shadows, and each map has its own
+  accent lights (foundry fire, lane lamps, neon lanes, spire beacon) with fire
+  flicker.
+* **Post processing on High/Ultra.** HDR bloom on emissive and bright
+  highlights, ACES tone mapping with an exposure control, and a soft vignette.
+* **Every weapon rebuilt.** All seven models now have anodised receivers,
+  gunmetal barrels and bolts, polymer furniture, glass optics, skin inlays and
+  layered muzzle flash with light spill.
+* **Atmosphere and effects.** Drifting dust, sparks that bounce off the floor,
+  bullet-hole decals, drifting smoke and ejected brass.
+* **The fake player is gone.** The locker no longer renders a stand-in soldier;
+  players are only drawn when the server actually has a player in the match, and
+  practice bots are labelled `[bot]` so they are never mistaken for humans.
+
 ## How the client learns about a new version
 
 1. `GET /api/version` returns `{ version, protocol, minClient, channel, notes,

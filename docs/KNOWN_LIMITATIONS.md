@@ -3,6 +3,39 @@
 Anything here is a real, current limitation. If a line is missing, the
 corresponding claim was verified (see `docs/TESTING_REPORT.md`).
 
+## Rendering (phase 22)
+
+1. **The new renderer has never been looked at on a screen.** This build
+   environment has no GPU and no browser, so bloom, IBL, PBR materials and
+   shadow behaviour are verified by code-path tests and shader inspection
+   (`graphics2` suite), not by eye. Textures and weapon silhouettes were
+   inspected offline (the weapon models through a small software rasteriser
+   written for the purpose), which catches proportion and UV errors but not
+   GPU shader behaviour. A first real session is still required.
+2. **Image-based lighting needs a GL context.** `buildEnvironment()` returns
+   `null` when PMREM is unavailable (WebGL1 fallback, headless tests); the
+   renderer then keeps the hemisphere and ambient lights, so nothing breaks but
+   metals lose their sky reflections.
+3. **Bloom is off below the High preset.** On Medium and lower the frame is
+   rendered straight to the canvas with ACES tone mapping. Enabling the toggle
+   on a low preset has no effect, by design — that is the preset, not a broken
+   switch.
+4. **Only one shadow-casting light.** The sun casts shadows; accent lights
+   (furnace, lanes, neon) do not, to keep the frame budget. Their glow still
+   lights geometry and emissive fixtures bloom.
+5. **Texture generation costs a one-time hitch.** Up to ~540 ms on Ultra (first
+   map of a session) and ~160 ms on High; later matches reuse the shared
+   texture cache (~25 ms). It happens on the match-start transition.
+6. **Surfaces are procedural, not scanned.** All maps are generated from
+   noise fields at load: original work, no third-party texture assets, but they
+   read as clean stylised materials rather than photogrammetry.
+7. **Weapon materials are shared per skin colour.** Changing skin rebuilds the
+   model from cached materials; there is no per-instance material animation
+   (e.g. animated wear or heat glow on the barrel).
+8. **No screen-space reflections, no SSAO.** Ambient occlusion is baked into
+   vertex colours at build time; there is no per-frame SSAO pass, and
+   reflections come from the sky environment map only.
+
 ## Platform & packaging
 
 1. **No Electron/Tauri desktop shell.** Both need a ~100 MB prebuilt binary

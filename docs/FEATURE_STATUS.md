@@ -5,8 +5,8 @@ Statuses: **NOT STARTED** · **IN DEVELOPMENT** · **IMPLEMENTED** · **TESTING*
 
 > **Verification method.** "VERIFIED" means an automated test in `test/`
 > exercises the behaviour and passes. Suites: `static`, `physics`, `maps`,
-> `client-ui`, `e2e`, `voting`, `private`, `loadouts`, `progression`,
-> `matchflow`, `bots`, `security` (`npm test`).
+> `client-ui`, `platform`, `e2e`, `voting`, `private`, `loadouts`, `progression`,
+> `matchflow`, `bots`, `graphics2`, `security`, `package` (`npm test`).
 >
 > **Known verification gap (important, unfaked):** no browser was available in
 > the build environment (Chromium downloads are blocked by the network
@@ -232,7 +232,7 @@ Statuses: **NOT STARTED** · **IN DEVELOPMENT** · **IMPLEMENTED** · **TESTING*
 | Security (no credentials, server-authoritative outcomes) | VERIFIED | `security` suite + `package` suite scans for committed keystores |
 | Accessibility (text size, UI scale, contrast, remap, touch-friendly targets) | IMPLEMENTED | settings + CSS hooks; not audited with assistive tech |
 | Lifecycle (suspend/resume/orientation/reconnect/audio interruption) | IMPLEMENTED | code paths + native forwards; not measured on a device |
-| Automated compatibility suite | VERIFIED | 14 suites / 448 checks, incl. install payload, login, gameplay, resize, save |
+| Automated compatibility suite | VERIFIED | 15 suites / 592 checks, incl. install payload, login, gameplay, resize, save, render feature paths |
 | Build/release pipeline (channels, versioning, notes, build logs) | VERIFIED | `npm run package` → `dist/build-summary.json` with hashes and advisories |
 | Compatibility report / system requirements / testing report | VERIFIED | `docs/PLATFORM_SUPPORT.md`, `docs/TESTING_REPORT.md` |
 
@@ -249,3 +249,30 @@ Statuses: **NOT STARTED** · **IN DEVELOPMENT** · **IMPLEMENTED** · **TESTING*
    (`rpmbuild -bb packaging/rpm/fragline.spec`).
 5. Multi-device session testing on one account; then auth rate limiting and
    party invites.
+
+## Phase 22 — Renderer rewrite (premium visuals)
+All work below is in the shipping game loop — there are no decorative settings.
+
+| Feature | Status | Evidence |
+| --- | --- | --- |
+| Procedural PBR surface library (12 materials) | VERIFIED | `client/src/materials.js`; `graphics2` checks every surface for detail, determinism, tiling and correct normal/ORM packing |
+| Albedo + roughness/metalness + normal + cavity-AO maps, quality-scaled and cached | VERIFIED | `MaterialLibrary` cache + `textureCacheStats()`; `graphics2` asserts resolution ladder 64→512 and cache reuse |
+| Baked ambient occlusion (hemisphere ray test against map AABBs) | VERIFIED | `bakeVertexAO`/`rayHitsBoxes`; `graphics2` asserts darkening near walls, no self-occlusion, `uv1` aliasing |
+| Image-based lighting from the map's own sky (PMREM) | IMPLEMENTED | `buildEnvironment()` feeds `scene.environment`; unit-checked, degrades to `null` without a renderer (so it runs only with a live GL context) |
+| Sky dome background + matched fog | VERIFIED | `generateSkyEquirect` → `scene.background`, fog from map theme; `graphics2` asserts gradient, sun disc and per-map fog |
+| Shadow-casting sun with player-following frustum | VERIFIED | `world.js`; `graphics2` asserts fitted ortho extent per map, shadow map size, bias/normal bias, and that the frustum tracks the player |
+| Art-directed accent lights per map (warm furnace, lane lamps, neon) | VERIFIED | `shared/maps.js` `lights[]` → `PointLight`s with flicker; `graphics2` asserts budget and light count |
+| Emissive neon/beacon fixtures | VERIFIED | `Materials.emissive()` + fixture meshes; asserted via decoration counts |
+| Decoration pass (rivets, pillar caps, catwalk pipework) | VERIFIED | `decorateStats` asserted per map |
+| Atmosphere: floating dust motes | VERIFIED | `world.dust` Points, quality-gated; asserted |
+| HDR bloom + ACES tone mapping + vignette post chain | IMPLEMENTED (shader-verified) | `client/src/postfx.js`; `graphics2` asserts half-float targets, ACES + sRGB in the composite shader, 9-tap gaussian bloom, resizing and MSAA toggling. Not yet inspected on a GPU |
+| Contact shadows under players | VERIFIED | `CharacterRig.blob` fades/breathes with height; asserted |
+| Articulated third-person rigs (gait, aim pitch, crouch, jump, death topple) | VERIFIED | `CharacterRig.update`; `graphics2` asserts each pose transition |
+| Every weapon rebuilt with PBR parts, optics, rails, skins as real inlays | VERIFIED | `viewmodel.js`; `graphics2` asserts ≥12 parts and ≥4 PBR materials per weapon, exact skin-colour inlay, layered muzzle flash |
+| Upgraded impact effects (sparks with gravity + floor bounce, smoke, bullet-hole decals, brass) | VERIFIED | `Effects`; `graphics2` asserts spawn, gravity arc and cleanup |
+| Fake player removed from the menu | VERIFIED | locker renders a colour card (`paintAvatarCard`); `graphics2` asserts no `CharacterRig`/`avatarRenderer` in `ui.js` and no `avatar-preview` in `index.html` |
+| Only real server entities are drawn in a match | VERIFIED | rigs are created from roster/snapshot ids only; practice bots are labelled `[bot]` so they are never mistaken for humans |
+| Real graphics settings (AO, IBL, bloom, exposure) | VERIFIED | `index.html` controls bound in `ui.js`; `graphics2` asserts every id is present and wired |
+| Per-preset feature gating | VERIFIED | `graphics.js` flags (`textures`, `textureSize`, `accentLights`, `ibl`, `bloom`, `ao`); `graphics2` asserts the ladder and that low presets disable the expensive paths |
+| World build cost | MEASURED | ≤160 ms (very low→high) and ≤540 ms (ultra, first use) per map, ~25 ms once textures are cached; measured on this CPU, no GPU |
+| On-screen visual inspection | NOT VERIFIED | no GPU/browser in the build environment — see `KNOWN_LIMITATIONS.md` |

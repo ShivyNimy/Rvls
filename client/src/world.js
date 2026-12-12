@@ -1,107 +1,525 @@
 // ============================================================
-// FRAGLINE — world rendering: maps, characters, effects
-// Character rigs are articulated low-poly humanoids with
-// procedural locomotion/aim/death animation.
+// FRAGLINE — world rendering
+// Lighting: sky-derived image-based ambient (PMREM), a shadow-casting
+// sun fitted around the player, hemisphere fill, and art-directed accent
+// lights per map. Surfaces are procedural PBR (see materials.js) with
+// baked vertex ambient occlusion.
+// Characters: articulated capsule rigs with procedural locomotion,
+// aim, crouch, jump and death poses, plus contact shadows.
 // ============================================================
 import * as THREE from 'three';
+import {
+  MaterialLibrary, bakeVertexAO, buildEnvironment, generateSkyEquirect,
+  dataTexture, mulberry32,
+} from './materials.js';
+
+// ---------------- shared helpers ----------------
+function radialAlphaTexture(size = 64, power = 2.2) {
+  const data = new Uint8Array(size * size * 4);
+  const c = (size - 1) / 2;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const d = Math.hypot(x - c, y - c) / c;
+      const a = Math.max(0, 1 - d);
+      const v = Math.pow(a, power);
+      const i = (y * size + x) * 4;
+      data[i] = data[i + 1] = data[i + 2] = 255;
+      data[i + 3] = Math.round(v * 255);
+    }
+  }
+  return dataTexture(data, size, { srgb: false });
+}
+
+function ensureUv1(geo) {
+  if (geo.attributes.uv && !geo.attributes.uv1) geo.setAttribute('uv1', geo.attributes.uv);
+  return geo;
+}
 
 // ---------------- map building ----------------
-export function buildWorld(scene, map, settings) {
-  const group = new THREE.Group();
-  scene.background = new THREE.Color(map.sky);
-  scene.fog = new THREE.Fog(map.fog[0], map.fog[1], map.fog[2]);
+const TAG_RECIPE = {
+  metal: 'metal',
+  container: 'container',
+  crate: 'crate',
+  wood: 'crate',
+  concrete: 'concrete',
+  wall: 'wall',
+  solid: 'wall',
+  sand: 'sand',
+  tile: 'tile',
+  grate: 'grate',
+};
 
-  const hemi = new THREE.HemisphereLight(map.ambient, 0x1a1a1a, map.ambientIntensity);
+/**
+ * Build a map into the scene.
+ * @returns {{group, sun, hemi, ambient, env, materials, decorateStats, dispose, followSun}}
+ */
+export function buildWorld(scene, map, settings = {}, renderer = null) {
+  const group = new THREE.Group();
+  const preset = settings.__preset || { shadowMapSize: 2048, anisotropy: 4, textures: 1 };
+  const quality = preset.textures ?? 1;
+  const anisotropy = Math.min(8, Math.max(1, preset.anisotropy ?? 4));
+
+  // --- sky + image based lighting ---
+  const skyOpts = {
+    skyTop: map.skyTop ?? map.sky,
+    horizon: map.skyHorizon ?? map.fog?.[0] ?? map.sky,
+    ground: map.skyGround ?? map.ground,
+    sunDir: map.sun?.pos ? new THREE.Vector3(...map.sun.pos) : new THREE.Vector3(1, 1, 0),
+    sunColor: map.sun?.color ?? 0xffffff,
+    haze: map.theme === 'desert' ? 0.75 : 0.45,
+    width: 256,
+    height: 128,
+  };
+  const sky = generateSkyEquirect(skyOpts);
+  const skyTex = new THREE.DataTexture(sky.data, sky.width, sky.height, THREE.RGBAFormat, THREE.UnsignedByteType);
+  skyTex.mapping = THREE.EquirectangularReflectionMapping;
+  skyTex.colorSpace = THREE.SRGBColorSpace;
+  skyTex.minFilter = THREE.LinearFilter;
+  skyTex.magFilter = THREE.LinearFilter;
+  skyTex.needsUpdate = true;
+
+  scene.background = skyTex;
+  scene.backgroundIntensity = map.skyIntensity ?? 1;
+
+  // IBL: real reflections and ambient from the same sky
+  const env = renderer && settings.ibl !== false ? buildEnvironment(renderer, skyOpts) : null;
+  if (env) scene.environment = env.texture;
+  else scene.environment = null;
+
+  // fog matches the horizon so geometry dissolves into the sky
+  const fogNear = (map.fog?.[1] ?? 40) * (map.fogScale ?? 1);
+  const fogFar = (map.fog?.[2] ?? 140) * (map.fogScale ?? 1);
+  if (map.fogStyle === 'exponential') {
+    scene.fog = new THREE.FogExp2(map.fog?.[0] ?? map.sky, 1 / Math.max(20, fogFar * 0.55));
+  } else {
+    scene.fog = new THREE.Fog(map.fog?.[0] ?? map.sky, fogNear, fogFar);
+  }
+
+  const materials = new MaterialLibrary({
+    quality,
+    anisotropy,
+    maxTextureSize: preset.textureSize ?? 256,
+    envIntensity: settings.envIntensity ?? 1,
+  });
+
+  // --- lights ---
+  const hemi = new THREE.HemisphereLight(
+    map.hemiSky ?? map.sky, map.hemiGround ?? map.ground ?? 0x20242a,
+    (map.ambientIntensity ?? 0.55) * (settings.ambientScale ?? 1),
+  );
   group.add(hemi);
-  const sun = new THREE.DirectionalLight(map.sun.color, map.sun.intensity);
-  sun.position.set(...map.sun.pos);
-  sun.castShadow = settings.shadows;
-  sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.camera.left = -80; sun.shadow.camera.right = 80;
-  sun.shadow.camera.top = 80; sun.shadow.camera.bottom = -80;
+
+  const ambient = new THREE.AmbientLight(map.ambient ?? 0x404a58, (map.ambientLift ?? 0.12) * (settings.ambientScale ?? 1));
+  group.add(ambient);
+
+  const shadowsOn = settings.shadows !== false;
+  const sun = new THREE.DirectionalLight(map.sun?.color ?? 0xffffff, map.sun?.intensity ?? 1.6);
+  const sunPos = new THREE.Vector3(...(map.sun?.pos ?? [40, 60, 20]));
+  sun.position.copy(sunPos);
+  sun.castShadow = shadowsOn;
+  const shadowSize = preset.shadowMapSize ?? 1024;
+  sun.shadow.mapSize.set(shadowSize, shadowSize);
+  // a tight frustum around the action gives crisp contact shadows
+  const half = map.shadowExtent ?? 34;
+  sun.shadow.camera.left = -half;
+  sun.shadow.camera.right = half;
+  sun.shadow.camera.top = half;
+  sun.shadow.camera.bottom = -half;
+  sun.shadow.camera.near = 1;
+  sun.shadow.camera.far = 220;
+  // changing the ortho bounds needs a projection rebuild before the first frame
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.045;
+  sun.shadow.radius = 2.4;
+  sun.target.position.set(0, 0, 0);
   group.add(sun);
   group.add(sun.target);
 
-  // ground
-  const groundMat = new THREE.MeshStandardMaterial({ color: map.ground, roughness: 0.95, metalness: 0 });
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(map.bounds * 2 + 40, map.bounds * 2 + 40), groundMat);
-  ground.rotation.x = -Math.PI / 2;
-  ground.receiveShadow = true;
-  group.add(ground);
-  // ground detail grid
-  const grid = new THREE.GridHelper(map.bounds * 2, 28, map.groundDetail, map.groundDetail);
-  grid.position.y = 0.02;
-  grid.material.transparent = true; grid.material.opacity = 0.35;
-  group.add(grid);
+  // art-directed accent lights (map data): furnaces, lamps, neon
+  const accentLights = [];
+  const lightBudget = preset.accentLights ?? 2;
+  for (const L of (map.lights || []).slice(0, Math.max(0, lightBudget))) {
+    const light = L.type === 'spot'
+      ? new THREE.SpotLight(L.color, L.intensity ?? 8, L.distance ?? 24, L.angle ?? Math.PI / 5, 0.45, L.decay ?? 1.6)
+      : new THREE.PointLight(L.color, L.intensity ?? 8, L.distance ?? 24, L.decay ?? 1.8);
+    light.position.set(...L.pos);
+    if (L.type === 'spot') {
+      light.target.position.set(...(L.target || [L.pos[0], 0, L.pos[2]]));
+      group.add(light.target);
+    }
+    light.castShadow = false;   // one shadow caster keeps the frame budget
+    group.add(light);
+    accentLights.push({ light, base: L.intensity ?? 8, flicker: L.flicker ?? 0, phase: Math.random() * 10 });
+  }
 
-  // boxes
+  // --- ground ---
+  const groundRecipe = map.groundMaterial || (map.theme === 'desert' ? 'sand' : map.theme === 'vertical' ? 'tile' : 'asphalt');
+  const groundSize = map.bounds * 2 + 60;
+  // one texture tile every few metres, never a stretched single UV
+  const groundRepeat = Math.max(1, Math.round(groundSize / (map.groundTile ?? 6)));
+  const groundMat = materials.get(groundRecipe, { color: map.ground, repeat: groundRepeat, seed: 3 });
+  const groundGeo = ensureUv1(new THREE.PlaneGeometry(groundSize, groundSize, 1, 1));
+  const ground = new THREE.Mesh(groundGeo, groundMat);
+  ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = shadowsOn;
+  group.add(ground);
+
+  // subtle large-scale stains break up the tiling
+  const decalMat = materials.get('asphalt', { color: 0x1c1f24, repeat: 3, seed: 9, transparent: true, opacity: 0.5, ao: false });
+  decalMat.polygonOffset = true;
+  decalMat.polygonOffsetFactor = -2;
+  for (let i = 0; i < 6; i++) {
+    const r = mulberry32(100 + i);
+    const size = 8 + r() * 16;
+    const stain = new THREE.Mesh(ensureUv1(new THREE.PlaneGeometry(size, size)), decalMat);
+    stain.rotation.x = -Math.PI / 2;
+    stain.rotation.z = r() * Math.PI;
+    stain.position.set((r() - 0.5) * map.bounds * 1.6, 0.012 + i * 0.001, (r() - 0.5) * map.bounds * 1.6);
+    stain.receiveShadow = false;
+    group.add(stain);
+  }
+
+  // --- geometry: collision boxes become detailed architectural masses ---
   const matCache = new Map();
-  const getMat = (color, tag) => {
-    const key = color + tag;
+  const materialFor = (tag, color, extent) => {
+    if (tag === 'glass') return materials.glass({ color, transmission: 0.9 });
+    const recipe = TAG_RECIPE[tag] || 'wall';
+    // repeat follows the largest face so texels stay square
+    const repeats = Math.min(8, Math.max(1, Math.round(extent / 3)));
+    const key = `${recipe}|${color}|${repeats}`;
     if (!matCache.has(key)) {
-      const rough = tag === 'metal' || tag === 'container' ? 0.5 : 0.85;
-      const metal = tag === 'metal' || tag === 'container' ? 0.5 : 0.05;
-      matCache.set(key, new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal }));
+      matCache.set(key, materials.get(recipe, { color, repeat: repeats, vertexColors: true }));
     }
     return matCache.get(key);
   };
-  for (const b of map.boxes) {
-    const geo = new THREE.BoxGeometry(b.w, b.h, b.d);
-    const mesh = new THREE.Mesh(geo, getMat(b.c, b.t));
+
+  const meshes = [];
+  const boxes = map.boxes || [];
+  const aoOn = settings.ambientOcclusion !== false && quality > 0.3;
+  for (const b of boxes) {
+    const extent = Math.max(b.w, b.h, b.d);
+    const geo = ensureUv1(new THREE.BoxGeometry(b.w, b.h, b.d));
+    const mat = materialFor(b.t, b.c, extent);
+    const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(b.x, b.y + b.h / 2, b.z);
-    mesh.castShadow = settings.shadows;
-    mesh.receiveShadow = true;
+    mesh.castShadow = shadowsOn;
+    mesh.receiveShadow = shadowsOn;
+    mesh.userData.box = b;
     group.add(mesh);
+    meshes.push(mesh);
   }
+
+  // baked ambient occlusion (real hemisphere ray test against the map AABBs)
+  if (aoOn) {
+    for (const mesh of meshes) {
+      bakeVertexAO(mesh, boxes, {
+        radius: map.aoRadius ?? 1.8,
+        samples: quality > 0.7 ? 10 : 6,
+        strength: 0.7,
+        seed: 17,
+      });
+    }
+  }
+
+  // --- decoration (non-colliding detail, instanced for performance) ---
+  const decorateStats = { rivets: 0, trims: 0, pipes: 0, neon: 0, lamps: 0, decals: 0 };
+  if (quality > 0.25) {
+    const detail = quality > 0.7 ? 1 : 0.55;
+    const rivetGeo = new THREE.SphereGeometry(0.055, 6, 4);
+    const rivetMat = materials.get('metal', { color: 0x8a929a, repeat: 1, vertexColors: false });
+    const rivetPoints = [];
+    // edges trims on big metal masses read as structural frames
+    const trimMat = materials.get('metal', { color: 0x6d757d, repeat: 1, vertexColors: false });
+    const trimGroup = new THREE.Group();
+    for (const b of boxes) {
+      const isFrame = b.t === 'metal' || b.t === 'container' || b.h >= 3;
+      if (!isFrame) continue;
+      if (b.w > 8 && b.d > 8) {
+        // rivets along the top edge of large masses
+        const step = 1.1;
+        const count = Math.floor(Math.min(b.w, b.d) / step);
+        for (let i = 0; i < count; i++) {
+          if (Math.random() > detail) continue;
+          const t = (i / count - 0.5);
+          rivetPoints.push([b.x + t * b.w, b.y + b.h - 0.12, b.z - b.d / 2 - 0.05]);
+          rivetPoints.push([b.x + t * b.w, b.y + b.h - 0.12, b.z + b.d / 2 + 0.05]);
+        }
+      }
+      if (b.h >= 2.4 && Math.min(b.w, b.d) <= 3 && Math.max(b.w, b.d) >= 2) {
+        // cap trim on pillars
+        const cap = new THREE.Mesh(ensureUv1(new THREE.BoxGeometry(b.w + 0.16, 0.14, b.d + 0.16)), trimMat);
+        cap.position.set(b.x, b.y + b.h - 0.07, b.z);
+        cap.castShadow = shadowsOn;
+        trimGroup.add(cap);
+        decorateStats.trims++;
+      }
+    }
+    if (rivetPoints.length) {
+      const inst = new THREE.InstancedMesh(rivetGeo, rivetMat, rivetPoints.length);
+      const m = new THREE.Matrix4();
+      rivetPoints.forEach((p, i) => { m.makeTranslation(p[0], p[1], p[2]); inst.setMatrixAt(i, m); });
+      inst.instanceMatrix.needsUpdate = true;
+      inst.castShadow = false;
+      group.add(inst);
+      decorateStats.rivets = rivetPoints.length;
+    }
+    group.add(trimGroup);
+
+    // catwalk under-structure: pipes and support struts
+    if (map.theme !== 'desert') {
+      const pipeMat = materials.get('metal', { color: 0x525a63, repeat: 1, vertexColors: false });
+      const pipeGeo = new THREE.CylinderGeometry(0.16, 0.16, 1, 8);
+      for (const b of boxes) {
+        if (b.h > 0.3 && b.h < 0.9 && Math.max(b.w, b.d) > 8) {
+          // a catwalk slab: hang pipes beneath it
+          const along = b.w > b.d ? 'x' : 'z';
+          const len = along === 'x' ? b.w : b.d;
+          const pipe = new THREE.Mesh(pipeGeo, pipeMat);
+          pipe.scale.y = len * 0.92;
+          pipe.rotation.z = along === 'x' ? Math.PI / 2 : 0;
+          if (along === 'z') pipe.rotation.x = Math.PI / 2;
+          pipe.position.set(b.x + (along === 'x' ? 0 : 0.5), b.y - 0.22, b.z + (along === 'x' ? 0.5 : 0));
+          pipe.castShadow = false;
+          group.add(pipe);
+          decorateStats.pipes++;
+        }
+      }
+    }
+
+    // emissive neon / lamp fixtures from map data
+    for (const L of (map.lights || [])) {
+      if (L.fixture === false) continue;
+      const color = L.color ?? 0x66d9ff;
+      const neon = new THREE.Mesh(
+        ensureUv1(new THREE.BoxGeometry(L.fixtureSize?.[0] ?? 1.6, L.fixtureSize?.[1] ?? 0.12, L.fixtureSize?.[2] ?? 0.12)),
+        materials.emissive(color, L.emissiveIntensity ?? 2.4),
+      );
+      neon.position.set(L.pos[0], L.pos[1] + 0.25, L.pos[2]);
+      neon.castShadow = false;
+      group.add(neon);
+      decorateStats.neon++;
+    }
+  }
+
+  // --- atmosphere: floating dust motes catch the light ---
+  let dust = null;
+  if (quality > 0.4 && settings.particles !== false) {
+    const count = Math.round(180 * quality);
+    const positions = new Float32Array(count * 3);
+    const r = mulberry32(5);
+    for (let i = 0; i < count; i++) {
+      positions[i * 3] = (r() - 0.5) * map.bounds * 1.4;
+      positions[i * 3 + 1] = 0.4 + r() * 6;
+      positions[i * 3 + 2] = (r() - 0.5) * map.bounds * 1.4;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.PointsMaterial({
+      size: 0.045,
+      map: radialAlphaTexture(32, 2.6),
+      transparent: true,
+      opacity: 0.35,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      color: map.dustColor ?? 0xffe6c0,
+      sizeAttenuation: true,
+    });
+    dust = new THREE.Points(geo, mat);
+    dust.frustumCulled = false;
+    group.add(dust);
+  }
+
   scene.add(group);
-  return { group, sun };
+
+  let t = 0;
+  return {
+    group,
+    sun,
+    hemi,
+    ambient,
+    env,
+    materials,
+    accentLights,
+    decorateStats,
+    dust,
+    skyTexture: skyTex,
+    /** Keep the shadow frustum centred on the player, and flicker fire lights. */
+    update(dt, focus) {
+      t += dt;
+      if (focus && shadowsOn) {
+        // move sun + target together so the light direction never changes
+        sun.position.set(focus.x + sunPos.x, sunPos.y, focus.z + sunPos.z);
+        sun.target.position.set(focus.x, 0, focus.z);
+        sun.target.updateMatrixWorld();
+      }
+      for (const a of accentLights) {
+        if (!a.flicker) continue;
+        const n = Math.sin(t * 11 + a.phase) * 0.5 + Math.sin(t * 23.7 + a.phase * 2) * 0.5;
+        a.light.intensity = a.base * (1 + n * a.flicker);
+      }
+      if (dust) {
+        dust.rotation.y = t * 0.01;
+        dust.position.y = Math.sin(t * 0.3) * 0.15;
+      }
+    },
+    dispose() {
+      group.traverse((o) => {
+        if (o.geometry) o.geometry.dispose();
+        if (o.material && o.material !== materials.get) {
+          // library materials are shared and disposed together below
+        }
+      });
+      materials.dispose();
+      env?.dispose?.();
+      skyTex.dispose();
+      scene.remove(group);
+      if (scene.background === skyTex) scene.background = null;
+      if (scene.environment === env?.texture) scene.environment = null;
+    },
+  };
 }
 
 // ---------------- character rig ----------------
+// Articulated capsule humanoid: pelvis, chest, head, two-segment arms and
+// legs. Everything is procedural — no skinned meshes, no animation files.
 export class CharacterRig {
-  constructor(avatarColor, accentColor, team) {
+  constructor(avatarColor = 0x3a6ea5, accentColor = 0xd8d8d8, team = 'A', opts = {}) {
     this.group = new THREE.Group();
-    this.team = team;      // used for friendly/enemy name colouring
-    this.target = null;    // latest server snapshot for this player
-    this.walkPhase = Math.random() * 10;
+    this.team = team;
+    this.isBot = opts.isBot === true;
+    this.target = null;
+    this.walkPhase = Math.random() * Math.PI * 2;
     this.dead = false;
     this.deathT = 0;
-    const bodyMat = new THREE.MeshStandardMaterial({ color: avatarColor, roughness: 0.7 });
-    const accentMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.6 });
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xd9a066, roughness: 0.8 });
-    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1c1e22, roughness: 0.6 });
+    this.aimPitch = 0;
+    this.hit = 0;
+    this.blobOpacity = opts.blobShadow === false ? 0 : 0.45;
 
-    const mk = (w, h, d, m, x, y, z) => {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
-      mesh.position.set(x, y, z);
-      mesh.castShadow = true;
-      return mesh;
-    };
-    // torso
-    this.torso = mk(0.5, 0.62, 0.28, bodyMat, 0, 1.15, 0);
-    this.group.add(this.torso);
-    // team stripe
-    this.group.add(mk(0.52, 0.1, 0.3, accentMat, 0, 1.32, 0));
-    // head
-    this.head = mk(0.26, 0.28, 0.26, skinMat, 0, 1.62, 0);
-    this.group.add(this.head);
-    this.group.add(mk(0.28, 0.08, 0.28, darkMat, 0, 1.78, 0)); // helmet
-    // arms (pivot at shoulder)
-    this.armL = new THREE.Group(); this.armL.position.set(-0.32, 1.42, 0);
-    this.armL.add(mk(0.13, 0.55, 0.13, bodyMat, 0, -0.24, 0));
-    this.armR = new THREE.Group(); this.armR.position.set(0.32, 1.42, 0);
-    this.armR.add(mk(0.13, 0.55, 0.13, bodyMat, 0, -0.24, 0));
-    // gun in right hand
-    this.gun = mk(0.05, 0.07, 0.5, darkMat, 0, -0.5, -0.2);
-    this.armR.add(this.gun);
-    this.group.add(this.armL, this.armR);
-    // legs (pivot at hip)
-    this.legL = new THREE.Group(); this.legL.position.set(-0.14, 0.85, 0);
-    this.legL.add(mk(0.17, 0.8, 0.17, darkMat, 0, -0.4, 0));
-    this.legR = new THREE.Group(); this.legR.position.set(0.14, 0.85, 0);
-    this.legR.add(mk(0.17, 0.8, 0.17, darkMat, 0, -0.4, 0));
-    this.group.add(this.legL, this.legR);
-    // name sprite
+    const suit = new THREE.MeshStandardMaterial({ color: avatarColor, roughness: 0.78, metalness: 0.08 });
+    const accent = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.55, metalness: 0.15 });
+    const gear = new THREE.MeshStandardMaterial({ color: 0x22262b, roughness: 0.62, metalness: 0.35 });
+    const visor = new THREE.MeshStandardMaterial({
+      color: 0x0b1016, roughness: 0.18, metalness: 0.9,
+      emissive: new THREE.Color(accentColor), emissiveIntensity: 0.55,
+    });
+    this.materials = { suit, accent, gear, visor };
+    this.baseSuitColor = new THREE.Color(avatarColor);
+
+    const capsule = (r, len, mat) => new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 4, 10), mat);
+    const boxPart = (w, h, d, mat) => new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+
+    // pelvis + chest
+    this.pelvis = new THREE.Group();
+    this.pelvis.position.y = 0.92;
+    this.pelvis.add(capsule(0.16, 0.1, suit));
+    this.group.add(this.pelvis);
+
+    this.chest = new THREE.Group();
+    this.chest.position.y = 0.22;
+    this.pelvis.add(this.chest);
+    const chestMesh = capsule(0.19, 0.26, suit);
+    chestMesh.scale.set(1.08, 1, 0.78);
+    this.chest.add(chestMesh);
+    // plate carrier + team stripe
+    const vest = boxPart(0.34, 0.3, 0.2, gear);
+    vest.position.set(0, 0.04, -0.02);
+    this.chest.add(vest);
+    const stripe = boxPart(0.36, 0.045, 0.21, accent);
+    stripe.position.set(0, 0.14, -0.02);
+    this.chest.add(stripe);
+    // shoulder pads
+    for (const s of [-1, 1]) {
+      const pad = boxPart(0.12, 0.1, 0.18, gear);
+      pad.position.set(s * 0.21, 0.16, 0);
+      this.chest.add(pad);
+    }
+    // backpack
+    const pack = boxPart(0.24, 0.26, 0.12, gear);
+    pack.position.set(0, 0.03, -0.16);
+    this.chest.add(pack);
+
+    // head + visor
+    this.head = new THREE.Group();
+    this.head.position.y = 0.38;
+    this.chest.add(this.head);
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.115, 12, 10), suit);
+    skull.scale.set(1, 1.06, 1.02);
+    this.head.add(skull);
+    const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.125, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), gear);
+    helmet.position.y = 0.012;
+    this.head.add(helmet);
+    const visorMesh = boxPart(0.15, 0.055, 0.03, visor);
+    visorMesh.position.set(0, 0.01, 0.108);
+    this.head.add(visorMesh);
+
+    // arms: shoulder -> elbow -> hand
+    this.arms = {};
+    for (const side of ['L', 'R']) {
+      const s = side === 'L' ? -1 : 1;
+      const shoulder = new THREE.Group();
+      shoulder.position.set(s * 0.2, 0.15, 0);
+      const upper = capsule(0.058, 0.16, suit);
+      upper.position.y = -0.12;
+      shoulder.add(upper);
+      const elbow = new THREE.Group();
+      elbow.position.y = -0.24;
+      shoulder.add(elbow);
+      const fore = capsule(0.052, 0.15, gear);
+      fore.position.y = -0.11;
+      elbow.add(fore);
+      const hand = boxPart(0.075, 0.09, 0.07, gear);
+      hand.position.y = -0.22;
+      elbow.add(hand);
+      this.chest.add(shoulder);
+      this.arms[side] = { shoulder, elbow, hand };
+    }
+
+    // weapon in the right hand (silhouette only, at world scale)
+    const gunBody = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.075, 0.42), gear);
+    gunBody.position.set(0, -0.06, 0.16);
+    this.arms.R.elbow.add(gunBody);
+    const gunMag = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.12, 0.05), gear);
+    gunMag.position.set(0, -0.14, 0.1);
+    this.arms.R.elbow.add(gunMag);
+
+    // legs: hip -> knee -> foot
+    this.legs = {};
+    for (const side of ['L', 'R']) {
+      const s = side === 'L' ? -1 : 1;
+      const hip = new THREE.Group();
+      hip.position.set(s * 0.1, 0, 0);
+      const thigh = capsule(0.075, 0.2, suit);
+      thigh.position.y = -0.15;
+      hip.add(thigh);
+      const knee = new THREE.Group();
+      knee.position.y = -0.32;
+      hip.add(knee);
+      const shin = capsule(0.065, 0.2, gear);
+      shin.position.y = -0.16;
+      knee.add(shin);
+      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.09, 0.22), gear);
+      boot.position.set(0, -0.32, 0.03);
+      knee.add(boot);
+      this.pelvis.add(hip);
+      this.legs[side] = { hip, knee, boot };
+    }
+
+    this.group.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
+
+    // contact shadow: a soft blob that keeps the character grounded
+    this.blob = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.95, 0.95),
+      new THREE.MeshBasicMaterial({
+        map: radialAlphaTexture(64, 1.9), transparent: true, opacity: this.blobOpacity,
+        depthWrite: false, color: 0x000000,
+      }),
+    );
+    this.blob.rotation.x = -Math.PI / 2;
+    this.blob.position.y = 0.02;
+    this.blob.renderOrder = 1;
+    this.group.add(this.blob);
+
     this.nameSprite = null;
     this.group.visible = true;
   }
@@ -109,112 +527,368 @@ export class CharacterRig {
   setName(name, color) {
     this.nameText = name;
     this.nameColor = color;
-    if (this.nameSprite) { this.group.remove(this.nameSprite); this.nameSprite.material.map.dispose(); }
-    const c = document.createElement('canvas'); c.width = 256; c.height = 48;
-    const ctx = c.getContext('2d');
-    ctx.font = 'bold 26px sans-serif'; ctx.textAlign = 'center';
-    ctx.fillStyle = color; ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.lineWidth = 4;
-    ctx.strokeText(name, 128, 34); ctx.fillText(name, 128, 34);
-    const tex = new THREE.CanvasTexture(c);
-    this.nameSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
-    this.nameSprite.scale.set(1.6, 0.3, 1);
-    this.nameSprite.position.y = 2.15;
-    this.group.add(this.nameSprite);
+    if (this.nameSprite) {
+      this.group.remove(this.nameSprite);
+      this.nameSprite.material.map?.dispose();
+      this.nameSprite.material.dispose();
+    }
+    try {
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 64;
+      const ctx = c.getContext('2d');
+      if (!ctx) return;
+      ctx.font = 'bold 30px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.fillRect(0, 16, 256, 34);
+      ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+      ctx.lineWidth = 5;
+      ctx.strokeText(name, 128, 33);
+      ctx.fillStyle = color;
+      ctx.fillText(name, 128, 33);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      this.nameSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+      this.nameSprite.scale.set(1.35, 0.34, 1);
+      this.nameSprite.position.y = 2.3;
+      this.group.add(this.nameSprite);
+    } catch { /* canvas unavailable: the rig still renders */ }
   }
 
+  setAvatarColor(color, accent) {
+    this.materials.suit.color.set(color);
+    if (accent !== undefined) this.materials.accent.color.set(accent);
+  }
+
+  hitFlash() { this.hit = 0.18; }
+
   update(dt, state) {
-    // state: { pos, yaw, pitch, vel, alive, ads, crouch }
-    this.group.position.set(state.pos.x, state.pos.y, state.pos.z);
+    const speed = Math.hypot(state.vel?.x || 0, state.vel?.z || 0);
+    const speedNorm = Math.min(1, speed / 7);
+
+    // ---- death: topple onto the ground with a settle ----
     if (!state.alive) {
       this.dead = true;
-      this.deathT = Math.min(1, this.deathT + dt * 2.2);
+      this.deathT = Math.min(1, this.deathT + dt * 1.9);
       const k = this.deathT * this.deathT;
-      this.group.rotation.x = -k * Math.PI / 2;
-      this.group.position.y = state.pos.y + k * 0.25;
+      this.group.rotation.x = -k * Math.PI * 0.5;
+      this.group.position.y = state.pos.y + k * 0.16;
+      this.pelvis.position.y = 0.92 - k * 0.34;
+      this.arms.L.shoulder.rotation.x = -k * 1.6;
+      this.arms.R.shoulder.rotation.x = -k * 1.2;
+      this.legs.L.hip.rotation.x = k * 0.5;
+      this.legs.R.hip.rotation.x = -k * 0.3;
+      if (this.nameSprite) this.nameSprite.visible = false;
+      if (this.blob) this.blob.material.opacity = this.blobOpacity * (1 - k * 0.4);
       return;
     }
-    if (this.dead) { this.dead = false; this.deathT = 0; this.group.rotation.x = 0; }
-    this.group.rotation.y = state.yaw;
-    const speed = Math.hypot(state.vel.x, state.vel.z);
-    const speedNorm = Math.min(1, speed / 7);
-    this.walkPhase += dt * (4 + speedNorm * 8);
-    const swing = Math.sin(this.walkPhase) * 0.55 * speedNorm;
-    this.legL.rotation.x = swing;
-    this.legR.rotation.x = -swing;
-    this.armL.rotation.x = -swing * 0.7;
-    // right arm aims forward (pitch)
-    this.armR.rotation.x = -Math.PI / 2 + state.pitch * 0.8;
-    this.armR.rotation.z = 0.15;
-    // crouch pose
-    const crouchK = state.crouch ? 1 : 0;
-    this.group.scale.y = 1 - crouchK * 0.28;
-    this.torso.rotation.x = crouchK * 0.25;
-    // airborne pose
-    if (state.pos.y > 0.1) {
-      this.legL.rotation.x = 0.4; this.legR.rotation.x = -0.3;
+    if (this.dead) {
+      this.dead = false; this.deathT = 0;
+      this.group.rotation.x = 0;
+      this.pelvis.position.y = 0.92;
+      if (this.nameSprite) this.nameSprite.visible = true;
+      if (this.blob) this.blob.material.opacity = this.blobOpacity;
     }
+
+    this.group.position.set(state.pos.x, state.pos.y, state.pos.z);
+    this.group.rotation.y = state.yaw;
+
+    // ---- gait ----
+    const moving = speedNorm > 0.05;
+    this.walkPhase += dt * (3.2 + speedNorm * 9);
+    const stride = Math.sin(this.walkPhase);
+    const strideOff = Math.sin(this.walkPhase + Math.PI);
+    const legAmp = 0.62 * speedNorm;
+
+    this.legs.L.hip.rotation.x = stride * legAmp;
+    this.legs.R.hip.rotation.x = strideOff * legAmp;
+    // knees only bend forward, and more during the swing phase
+    this.legs.L.knee.rotation.x = Math.max(0, -stride) * 0.85 * speedNorm;
+    this.legs.R.knee.rotation.x = Math.max(0, -strideOff) * 0.85 * speedNorm;
+    this.legs.L.boot.rotation.x = -this.legs.L.knee.rotation.x * 0.5;
+    this.legs.R.boot.rotation.x = -this.legs.R.knee.rotation.x * 0.5;
+
+    const airborne = state.pos.y > 0.12;
+    if (airborne) {
+      const tuck = Math.min(1, (state.pos.y - 0.12) * 1.6 + 0.35);
+      this.legs.L.hip.rotation.x = -0.5 * tuck;
+      this.legs.R.hip.rotation.x = 0.35 * tuck;
+      this.legs.L.knee.rotation.x = 0.9 * tuck;
+      this.legs.R.knee.rotation.x = 0.35 * tuck;
+    }
+
+    // torso counter-rotation + bob
+    this.chest.rotation.y = moving ? Math.sin(this.walkPhase) * 0.09 * speedNorm : 0;
+    this.pelvis.position.y = 0.92 + (moving ? Math.abs(Math.cos(this.walkPhase)) * 0.03 * speedNorm : 0);
+
+    // crouch shortens the legs rather than squashing the model
+    const crouch = state.crouch ? 1 : 0;
+    this.crouchBlend = THREE.MathUtils.damp(this.crouchBlend ?? 0, crouch, 10, dt);
+    const c = this.crouchBlend;
+    this.pelvis.position.y -= c * 0.3;
+    this.legs.L.hip.rotation.x -= c * 0.55;
+    this.legs.R.hip.rotation.x -= c * 0.55;
+    this.legs.L.knee.rotation.x += c * 1.1;
+    this.legs.R.knee.rotation.x += c * 1.1;
+    this.chest.rotation.x = c * 0.18;
+
+    // ---- aim: chest follows pitch, arms hold the weapon forward ----
+    this.aimPitch = THREE.MathUtils.damp(this.aimPitch, state.pitch || 0, 14, dt);
+    this.head.rotation.x = -this.aimPitch * 0.45;
+    this.chest.rotation.x += -this.aimPitch * 0.12;
+    this.arms.R.shoulder.rotation.x = -1.15 + this.aimPitch * 0.75;
+    this.arms.R.shoulder.rotation.z = -0.25;
+    this.arms.R.elbow.rotation.x = 0.75;
+    this.arms.L.shoulder.rotation.x = -1.25 + this.aimPitch * 0.8;
+    this.arms.L.shoulder.rotation.z = 0.42;
+    this.arms.L.elbow.rotation.x = 1.0;
+
+    // hit feedback
+    if (this.hit > 0) {
+      this.hit = Math.max(0, this.hit - dt);
+      const f = this.hit / 0.18;
+      this.materials.suit.emissive.setRGB(f * 0.5, 0, 0);
+    } else {
+      this.materials.suit.emissive.setRGB(0, 0, 0);
+    }
+
+    // contact shadow follows the ground, not the jump
+    if (this.blob) {
+      this.blob.position.y = 0.02 - state.pos.y;
+      const airFade = Math.max(0, 1 - state.pos.y * 0.6);
+      this.blob.material.opacity = this.blobOpacity * airFade;
+      this.blob.scale.setScalar(1 + state.pos.y * 0.18);
+    }
+  }
+
+  dispose() {
+    this.group.traverse((o) => { o.geometry?.dispose?.(); });
+    for (const m of Object.values(this.materials)) m.dispose();
+    this.nameSprite?.material?.map?.dispose?.();
+    this.nameSprite?.material?.dispose?.();
   }
 }
 
 // ---------------- effects ----------------
+// All effects are pooled-ish: cheap geometry, short lifetimes, additive
+// blending, and a quality factor that scales counts instead of disabling.
 export class Effects {
-  constructor(scene, settings) {
+  constructor(scene, settings = {}) {
     this.scene = scene;
+    this.quality = 1;
     this.enabled = settings.particles !== false;
-    this.quality = 1; // 0 = off, 0.5/0.8/1 = particle density factor
     this.tracers = [];
     this.particles = [];
-    this.tracerGeo = new THREE.BufferGeometry();
-    this.tracerMat = new THREE.LineBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.9 });
-    this.particleMat = new THREE.PointsMaterial({ color: 0xffb060, size: 0.07, transparent: true, opacity: 1 });
+    this.smoke = [];
+    this.decals = [];
+    this.shells = [];
+    this.maxDecals = settings.maxDecals ?? 48;
+
+    this.sparkTex = radialAlphaTexture(32, 1.6);
+    this.smokeTex = radialAlphaTexture(64, 1.1);
+    this.tracerMat = new THREE.MeshBasicMaterial({
+      color: 0xffd9a0, transparent: true, opacity: 0.9,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    this.sparkMat = new THREE.PointsMaterial({
+      color: 0xffc67a, size: 0.075, map: this.sparkTex, transparent: true,
+      blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true,
+    });
+    this.decalGeo = new THREE.PlaneGeometry(0.22, 0.22);
+    this.decalMat = new THREE.MeshBasicMaterial({
+      color: 0x1a1512, transparent: true, opacity: 0.55, depthWrite: false,
+      map: this.smokeTex, polygonOffset: true, polygonOffsetFactor: -4,
+    });
+    this.shellGeo = new THREE.BoxGeometry(0.014, 0.014, 0.03);
+    this.shellMat = new THREE.MeshStandardMaterial({ color: 0xc9a227, metalness: 1, roughness: 0.35 });
   }
+
   setQuality(q) {
     this.quality = Math.max(0, Math.min(1, q));
     this.enabled = this.quality > 0;
+    this.maxDecals = Math.round(48 * this.quality);
   }
+
+  // fast thin tracer: a stretched cube along the shot direction
   tracer(from, to) {
     if (!this.enabled) return;
-    const geo = new THREE.BufferGeometry().setFromPoints([from, to]);
-    const line = new THREE.Line(geo, this.tracerMat.clone());
-    this.scene.add(line);
-    this.tracers.push({ line, life: 0.07 });
+    const dir = new THREE.Vector3().subVectors(to, from);
+    const len = dir.length();
+    if (len < 0.2) return;
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.022, len), this.tracerMat.clone());
+    mesh.position.copy(from).addScaledVector(dir, 0.5);
+    mesh.lookAt(to);
+    this.scene.add(mesh);
+    this.tracers.push({ mesh, life: 0.06 });
   }
-  impact(pos, color = 0xffb060) {
+
+  impact(pos, color = 0xffb060, normal = null) {
     if (!this.enabled) return;
-    const n = Math.max(2, Math.round(10 * this.quality));
+
+    // sparks
+    const n = Math.max(3, Math.round(14 * this.quality));
     const positions = new Float32Array(n * 3);
     const vels = [];
     for (let i = 0; i < n; i++) {
       positions[i * 3] = pos.x; positions[i * 3 + 1] = pos.y; positions[i * 3 + 2] = pos.z;
-      vels.push(new THREE.Vector3((Math.random() - 0.5) * 3, Math.random() * 3, (Math.random() - 0.5) * 3));
+      const v = new THREE.Vector3(
+        (Math.random() - 0.5) * 4.5,
+        Math.random() * 4,
+        (Math.random() - 0.5) * 4.5,
+      );
+      if (normal) v.addScaledVector(normal, 2.6);
+      vels.push(v);
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    const mat = this.particleMat.clone(); mat.color.set(color);
+    const mat = this.sparkMat.clone();
+    mat.color.set(color);
     const pts = new THREE.Points(geo, mat);
     this.scene.add(pts);
-    this.particles.push({ pts, vels, life: 0.45 });
+    this.particles.push({ pts, vels, life: 0.4, max: 0.4 });
+
+    // smoke puff
+    if (this.quality > 0.4) {
+      const puff = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: this.smokeTex, color: 0x8d8d8d, transparent: true, opacity: 0.35,
+        depthWrite: false, blending: THREE.NormalBlending,
+      }));
+      puff.position.copy(pos).addScaledVector(normal || new THREE.Vector3(0, 1, 0), 0.08);
+      puff.scale.setScalar(0.25);
+      this.scene.add(puff);
+      this.smoke.push({ puff, life: 0.55, max: 0.55 });
+    }
+
+    // bullet hole decal, oriented to the surface
+    if (this.quality > 0.5 && this.decals.length < this.maxDecals) {
+      const decal = new THREE.Mesh(this.decalGeo, this.decalMat);
+      decal.position.copy(pos).addScaledVector(normal || new THREE.Vector3(0, 1, 0), 0.012);
+      if (normal) {
+        decal.lookAt(pos.clone().add(normal));
+      } else {
+        decal.rotation.x = -Math.PI / 2;
+      }
+      this.scene.add(decal);
+      this.decals.push({ decal, life: 12 });
+      while (this.decals.length > this.maxDecals) {
+        const old = this.decals.shift();
+        this.scene.remove(old.decal);
+      }
+    }
   }
+
+  // ejected brass from the weapon, small and purely cosmetic
+  shell(pos, dir) {
+    if (!this.enabled || this.quality < 0.4) return;
+    const mesh = new THREE.Mesh(this.shellGeo, this.shellMat);
+    mesh.position.copy(pos);
+    this.scene.add(mesh);
+    this.shells.push({
+      mesh, life: 1.1,
+      vel: new THREE.Vector3(dir.x + (Math.random() - 0.5) * 1.5, 1.6 + Math.random(), dir.z + (Math.random() - 0.5) * 1.5),
+      spin: new THREE.Vector3(Math.random() * 8, Math.random() * 8, Math.random() * 8),
+    });
+  }
+
+  // muzzle smoke that drifts up from the barrel
+  muzzleSmoke(pos, dir) {
+    if (!this.enabled || this.quality < 0.5) return;
+    const puff = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: this.smokeTex, color: 0xb9b2a6, transparent: true, opacity: 0.22, depthWrite: false,
+    }));
+    puff.position.copy(pos);
+    puff.scale.setScalar(0.18);
+    this.scene.add(puff);
+    this.smoke.push({ puff, life: 0.7, max: 0.7, drift: dir.clone().multiplyScalar(0.6) });
+  }
+
   update(dt) {
     for (let i = this.tracers.length - 1; i >= 0; i--) {
       const t = this.tracers[i];
       t.life -= dt;
-      t.line.material.opacity = Math.max(0, t.life / 0.07) * 0.9;
-      if (t.life <= 0) { this.scene.remove(t.line); t.line.geometry.dispose(); t.line.material.dispose(); this.tracers.splice(i, 1); }
+      t.mesh.material.opacity = Math.max(0, t.life / 0.06) * 0.9;
+      if (t.life <= 0) {
+        this.scene.remove(t.mesh);
+        t.mesh.geometry.dispose();
+        t.mesh.material.dispose();
+        this.tracers.splice(i, 1);
+      }
     }
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.life -= dt;
       const pos = p.pts.geometry.attributes.position;
       for (let j = 0; j < p.vels.length; j++) {
-        p.vels[j].y -= 9 * dt;
+        p.vels[j].y -= 11 * dt;
         pos.array[j * 3] += p.vels[j].x * dt;
         pos.array[j * 3 + 1] += p.vels[j].y * dt;
         pos.array[j * 3 + 2] += p.vels[j].z * dt;
+        if (pos.array[j * 3 + 1] < 0.02) {          // sparks bounce off the floor
+          pos.array[j * 3 + 1] = 0.02;
+          p.vels[j].y *= -0.35;
+          p.vels[j].x *= 0.7; p.vels[j].z *= 0.7;
+        }
       }
       pos.needsUpdate = true;
-      p.pts.material.opacity = Math.max(0, p.life / 0.45);
-      if (p.life <= 0) { this.scene.remove(p.pts); p.pts.geometry.dispose(); p.pts.material.dispose(); this.particles.splice(i, 1); }
+      p.pts.material.opacity = Math.max(0, p.life / p.max);
+      if (p.life <= 0) {
+        this.scene.remove(p.pts);
+        p.pts.geometry.dispose();
+        p.pts.material.dispose();
+        this.particles.splice(i, 1);
+      }
     }
+    for (let i = this.smoke.length - 1; i >= 0; i--) {
+      const s = this.smoke[i];
+      s.life -= dt;
+      const k = 1 - s.life / s.max;
+      s.puff.scale.setScalar(0.2 + k * 0.9);
+      s.puff.material.opacity = Math.max(0, (1 - k) * 0.35);
+      s.puff.position.y += dt * 0.35;
+      if (s.drift) s.puff.position.addScaledVector(s.drift, dt);
+      if (s.life <= 0) {
+        this.scene.remove(s.puff);
+        s.puff.material.dispose();
+        this.smoke.splice(i, 1);
+      }
+    }
+    for (let i = this.shells.length - 1; i >= 0; i--) {
+      const s = this.shells[i];
+      s.life -= dt;
+      s.vel.y -= 14 * dt;
+      s.mesh.position.addScaledVector(s.vel, dt);
+      s.mesh.rotation.x += s.spin.x * dt;
+      s.mesh.rotation.y += s.spin.y * dt;
+      if (s.mesh.position.y < 0.02) {
+        s.mesh.position.y = 0.02;
+        s.vel.set(s.vel.x * 0.5, Math.abs(s.vel.y) * 0.3, s.vel.z * 0.5);
+        s.spin.multiplyScalar(0.5);
+      }
+      if (s.life <= 0) {
+        this.scene.remove(s.mesh);
+        this.shells.splice(i, 1);
+      }
+    }
+    for (let i = this.decals.length - 1; i >= 0; i--) {
+      const d = this.decals[i];
+      d.life -= dt;
+      if (d.life <= 0) {
+        this.scene.remove(d.decal);
+        this.decals.splice(i, 1);
+      }
+    }
+  }
+
+  dispose() {
+    for (const t of this.tracers) { this.scene.remove(t.mesh); t.mesh.geometry.dispose(); t.mesh.material.dispose(); }
+    for (const p of this.particles) { this.scene.remove(p.pts); p.pts.geometry.dispose(); p.pts.material.dispose(); }
+    for (const s of this.smoke) { this.scene.remove(s.puff); s.puff.material.dispose(); }
+    for (const s of this.shells) this.scene.remove(s.mesh);
+    for (const d of this.decals) this.scene.remove(d.decal);
+    this.tracers = []; this.particles = []; this.smoke = []; this.shells = []; this.decals = [];
+    this.sparkTex.dispose(); this.smokeTex.dispose();
+    this.tracerMat.dispose(); this.sparkMat.dispose(); this.decalMat.dispose();
+    this.shellMat.dispose(); this.decalGeo.dispose(); this.shellGeo.dispose();
   }
 }

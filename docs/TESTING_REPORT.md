@@ -8,8 +8,8 @@ Windows toolchain.
 npm test
 ──────── SUMMARY ────────
 PASS static · physics · maps · client-ui · platform · e2e · voting · private
-PASS loadouts · progression · matchflow · bots · security · package
-ALL SUITES PASSED           14 suites · 448 checks · 0 failures · ~130 s
+PASS loadouts · progression · matchflow · bots · graphics2 · security · package
+ALL SUITES PASSED           15 suites · 592 checks · 0 failures · ~170 s
 ```
 
 Every check runs against real code: the real `index.html` in jsdom, the real
@@ -32,6 +32,7 @@ exists. Nothing below is a mock of a system that does not exist.
 | `progression.mjs` | 12 | XP, levels, credits, achievements, daily reward |
 | `matchflow.mjs` | 19 | round end, rematch, leave, results |
 | `bots.mjs` | 11 | bot fill, behaviour, scoring |
+| `graphics2.mjs` | 143 | procedural surfaces (detail/determinism/tiling/ORM/normals), material library caching and quality ladder, baked vertex AO, sky + IBL degradation, shadow frustum fitting, per-map art data, character posing, effects lifetimes, bloom/ACES chain, all 7 weapon models, and static wiring of every new setting |
 | `security.mjs` | 15 | auth, payload hardening (`null`/array/string), client cannot set currency, dev allowlist |
 | **`package.mjs`** | 155 | PWA manifest + icon dimensions, service worker, launcher wiring, all static routes, `.deb` metadata/contents, desktop entry, tarball, macOS bundle, Windows package, Android/iOS project config, no committed keystores |
 
@@ -101,7 +102,7 @@ Being explicit, because the alternative is a false claim:
 
 ```bash
 npm install
-npm test                 # 14 suites, spawns its own server on :3000
+npm test                 # 15 suites, spawns its own server on :3000
 npm run package          # then: node test/package.mjs verifies the artifacts
 node test/platform.mjs   # stands alone, no server needed
 ```

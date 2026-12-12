@@ -5,15 +5,17 @@
 // Every control is wired to real functionality.
 // ============================================================
 import * as THREE from 'three';
+import { buildEnvironment } from './materials.js';
 import { WEAPON_LIST, getWeapon, SLOT_PRIMARY, SLOT_SECONDARY, SLOT_MELEE } from '../../shared/weapons.js';
 import { buildWeaponModel } from './viewmodel.js';
-import { CharacterRig } from './world.js';
 
 export const DEFAULT_SETTINGS = {
   sens: 1, adsSens: 1, fov: 90, invertY: false,
   chSize: 6, chGap: 4, chColor: '#ffffff',
   volMaster: 0.8, volSfx: 0.9, volMusic: 0.4, volUi: 0.7,
   shadows: true, particles: true, uiscale: 1,
+  // phase 22 render features (each one is wired into the renderer)
+  ambientOcclusion: true, ibl: true, bloom: true, exposure: 1,
   // 'auto' lets graphics.js pick a preset from detected hardware
   quality: 'auto', renderScale: 1, fpsCap: 0, showFps: false, dynamicRes: true,
   hudScale: 1, enemyColor: '#ff6b6b', killfeed: true, vignette: true, bob: true,
@@ -123,11 +125,7 @@ export class UI {
       this.toast('Avatar saved');
       this.audio.uiClick();
     };
-    const liveRecolor = () => {
-      if (!this.avatarRig) return;
-      this.avatarRig.torso.material.color.set(parseInt(this.$('avatar-color').value.slice(1), 16));
-      this.avatarRig.group.children[1].material.color.set(parseInt(this.$('avatar-accent').value.slice(1), 16));
-    };
+    const liveRecolor = () => { this.paintAvatarCard(); };
     this.$('avatar-color').oninput = liveRecolor;
     this.$('avatar-accent').oninput = liveRecolor;
 
@@ -280,26 +278,69 @@ export class UI {
         return;
       }
       this.previewRenderer.setSize(520, 300, false);
+      this.previewRenderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+      this.previewRenderer.outputColorSpace = THREE.SRGBColorSpace;
+      this.previewRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+      this.previewRenderer.toneMappingExposure = 1.15;
+      this.previewRenderer.shadowMap.enabled = true;
+      this.previewRenderer.shadowMap.type = THREE.PCFSoftShadowMap;
       this.previewScene = new THREE.Scene();
-      this.previewScene.add(new THREE.HemisphereLight(0xffffff, 0x222222, 1.1));
-      const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(2, 3, 2); this.previewScene.add(key);
-      const rim = new THREE.DirectionalLight(0xff8c1a, 0.8); rim.position.set(-2, 1, -2); this.previewScene.add(rim);
-      this.previewCamera = new THREE.PerspectiveCamera(40, 520 / 300, 0.1, 10);
-      this.previewCamera.position.set(0.55, 0.25, 0.55);
-      this.previewCamera.lookAt(0, 0, -0.05);
+      // studio lighting: key, warm rim and a soft sky-derived ambient
+      this.previewScene.add(new THREE.HemisphereLight(0xbcd4ff, 0x141821, 0.85));
+      const key = new THREE.DirectionalLight(0xffffff, 2.6);
+      key.position.set(1.6, 3.4, 2.2);
+      key.castShadow = true;
+      key.shadow.mapSize.set(1024, 1024);
+      key.shadow.camera.left = -1; key.shadow.camera.right = 1;
+      key.shadow.camera.top = 1; key.shadow.camera.bottom = -1;
+      key.shadow.bias = -0.0008;
+      this.previewScene.add(key);
+      const rim = new THREE.DirectionalLight(0xff9a4a, 1.9); rim.position.set(-2, 1.2, -2); this.previewScene.add(rim);
+      const fill = new THREE.DirectionalLight(0x6fa8ff, 0.7); fill.position.set(2, -1.5, 1); this.previewScene.add(fill);
+      try {
+        const env = buildEnvironment(this.previewRenderer, {
+          width: 128, height: 64, skyTop: 0x1a2434, horizon: 0x4a5a72, ground: 0x0c0f14, haze: 0.4,
+        });
+        if (env) this.previewScene.environment = env.texture;
+      } catch { /* IBL is optional in the menu */ }
+      // shadow-catching floor so the weapon sits in the scene
+      const floor = new THREE.Mesh(
+        new THREE.PlaneGeometry(6, 6),
+        new THREE.MeshStandardMaterial({ color: 0x10141b, roughness: 0.55, metalness: 0.35 }),
+      );
+      floor.rotation.x = -Math.PI / 2;
+      floor.position.y = -0.28;
+      floor.receiveShadow = true;
+      this.previewScene.add(floor);
+      this.previewCamera = new THREE.PerspectiveCamera(38, 520 / 300, 0.05, 12);
+      this.previewPivot = new THREE.Group();
+      this.previewScene.add(this.previewPivot);
     }
-    if (this.previewModel) this.previewScene.remove(this.previewModel);
+    if (this.previewModel) this.previewPivot.remove(this.previewModel);
     this.previewModel = buildWeaponModel(weapon.id, color);
-    this.previewScene.add(this.previewModel);
+    this.previewModel.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
+    // centre and frame whatever the weapon's real length is
+    const box = new THREE.Box3().setFromObject(this.previewModel);
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    this.previewModel.position.sub(center);
+    const fit = Math.max(size.z, size.x * 1.6, 0.42);
+    const dist = fit * 1.45;
+    this.previewCamera.position.set(dist * 0.62, dist * 0.28, dist * 0.72);
+    this.previewCamera.lookAt(0, 0, 0);
+    this.previewCamera.updateProjectionMatrix();
+    this.previewPivot.add(this.previewModel);
     this.previewWeapon = weapon;
   }
   renderPreview(dt) {
     if (!this.previewRenderer || !this.$('page-arsenal').classList.contains('active')) return;
-    this.previewModel.rotation.y += dt * (this.inspectT > 0 ? 2.4 : 0.5);
+    const pivot = this.previewPivot || this.previewScene;
+    if (this.previewModel) this.previewModel.rotation.y += dt * (this.inspectT > 0 ? 2.4 : 0.5);
     if (this.inspectT > 0) {
       this.inspectT -= dt;
       this.previewModel.rotation.x = Math.sin((2.6 - this.inspectT) * 2.2) * 0.35;
     } else this.previewModel.rotation.x = 0;
+    pivot.rotation.y = Math.sin(performance.now() * 0.0002) * 0.12;
     this.previewRenderer.render(this.previewScene, this.previewCamera);
   }
   cycleSkin(dir) {
@@ -340,43 +381,28 @@ export class UI {
   }
 
   // ---------------- locker ----------------
+  // The locker edits operator colours only. We deliberately do not render a
+  // player model here: players appear in the world only when the server has a
+  // real player in the match.
   renderAvatarPreview() {
-    const canvas = this.$('avatar-preview');
     const profile = this.net.profile;
     if (!profile) return;
     this.$('avatar-color').value = '#' + profile.avatar.color.toString(16).padStart(6, '0');
     this.$('avatar-accent').value = '#' + profile.avatar.accent.toString(16).padStart(6, '0');
-    if (this.avatarFailed) return;
-    if (!this.avatarRenderer) {
-      try {
-        this.avatarRenderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-      } catch (err) {
-        this.avatarFailed = true;
-        console.warn('[fragline] avatar preview disabled:', err.message);
-        return;
-      }
-      this.avatarRenderer.setSize(300, 420, false);
-      this.avatarScene = new THREE.Scene();
-      this.avatarScene.add(new THREE.HemisphereLight(0xffffff, 0x222222, 1.2));
-      const key = new THREE.DirectionalLight(0xffffff, 1.8); key.position.set(2, 4, 3); this.avatarScene.add(key);
-      this.avatarCamera = new THREE.PerspectiveCamera(35, 300 / 420, 0.1, 20);
-      this.avatarCamera.position.set(0, 1.2, 3.4);
-      this.avatarCamera.lookAt(0, 1, 0);
-      this.avatarRig = new CharacterRig(0x3a6ea5, 0xd8d8d8, 'A');
-      this.avatarScene.add(this.avatarRig.group);
-    }
-    this.avatarRig.group.children.forEach(() => {});
-    // recolor live
-    const color = parseInt(this.$('avatar-color').value.slice(1), 16);
-    const accent = parseInt(this.$('avatar-accent').value.slice(1), 16);
-    this.avatarRig.torso.material.color.set(color);
-    this.avatarRig.group.children[1].material.color.set(accent);
+    this.paintAvatarCard();
   }
-  renderAvatar(dt) {
-    if (!this.avatarRenderer || !this.$('page-locker').classList.contains('active')) return;
-    this.avatarRig.group.rotation.y += dt * 0.6;
-    this.avatarRig.update(dt, { pos: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, vel: { x: 0, z: 0 }, alive: true, crouch: false });
-    this.avatarRenderer.render(this.avatarScene, this.avatarCamera);
+
+  paintAvatarCard() {
+    const card = this.$('avatar-card');
+    if (!card) return;
+    const body = this.$('avatar-color').value;
+    const accent = this.$('avatar-accent').value;
+    const bodyChip = card.querySelector('.ac-body');
+    const accentChip = card.querySelector('.ac-accent');
+    const visorChip = card.querySelector('.ac-visor');
+    if (bodyChip) bodyChip.style.background = body;
+    if (accentChip) accentChip.style.background = accent;
+    if (visorChip) visorChip.style.background = `linear-gradient(90deg, ${body}, ${accent})`;
   }
 
   // ---------------- shop ----------------
@@ -396,11 +422,21 @@ export class UI {
         return;
       }
       this.shopRenderer.setSize(220, 90, false);
+      this.shopRenderer.outputColorSpace = THREE.SRGBColorSpace;
+      this.shopRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+      this.shopRenderer.toneMappingExposure = 1.15;
       this.shopScene = new THREE.Scene();
-      this.shopScene.add(new THREE.HemisphereLight(0xffffff, 0x222222, 1.2));
-      const l = new THREE.DirectionalLight(0xffffff, 1.5); l.position.set(1, 2, 2); this.shopScene.add(l);
-      this.shopCamera = new THREE.PerspectiveCamera(40, 220 / 90, 0.1, 10);
-      this.shopCamera.position.set(0.4, 0.2, 0.5); this.shopCamera.lookAt(0, 0, -0.05);
+      this.shopScene.add(new THREE.HemisphereLight(0xbcd4ff, 0x161a22, 0.9));
+      const l = new THREE.DirectionalLight(0xffffff, 2.4); l.position.set(1, 2, 2); this.shopScene.add(l);
+      const rl = new THREE.DirectionalLight(0xff9a4a, 1.4); rl.position.set(-1.5, 0.6, -1.5); this.shopScene.add(rl);
+      try {
+        const env = buildEnvironment(this.shopRenderer, {
+          width: 96, height: 48, skyTop: 0x1a2434, horizon: 0x4a5a72, ground: 0x0c0f14,
+        });
+        if (env) this.shopScene.environment = env.texture;
+      } catch { /* optional */ }
+      this.shopCamera = new THREE.PerspectiveCamera(38, 220 / 90, 0.05, 10);
+      this.shopCamera.position.set(0.34, 0.18, 0.46); this.shopCamera.lookAt(0, -0.02, -0.04);
     }
     for (const w of WEAPON_LIST) {
       w.skinColors.forEach((color, idx) => {
@@ -650,6 +686,10 @@ export class UI {
       el.checked = !!s[key];
       el.onchange = () => { s[key] = el.checked; this.saveSettings(); this.applySettings(); after && after(); };
     };
+    tog('set-ao', 'ambientOcclusion');
+    tog('set-ibl', 'ibl');
+    tog('set-bloom', 'bloom');
+    bind('set-exposure', 'exposure', v => v.toFixed(2));
     tog('set-showfps', 'showFps');
     tog('set-dynamicres', 'dynamicRes');
     tog('set-contrast', 'contrast');
