@@ -26,3 +26,6 @@ mobile/ios/App/App.xcodeproj/project.xcworkspace/xcuserdata/
 
 # windows runtime cache for the single-file .exe build (node.exe is not stored in git)
 .cache/
+
+# downloadable builds kept outside dist/ so they survive sandbox snapshots
+/release/
