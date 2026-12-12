@@ -61,6 +61,7 @@ export class UI {
   }
 
   $(id) { return document.getElementById(id); }
+  $$(sel) { return [...document.querySelectorAll(sel)]; }
   toast(msg) {
     const t = document.createElement('div');
     t.className = 'toast'; t.textContent = msg;
@@ -98,6 +99,25 @@ export class UI {
     const savedPriv = this.settings?.mapPreference;
     if (savedPriv && MAP_LIST.some(m => m.id === savedPriv)) privMap.value = savedPriv;
     this.$('cancel-queue').onclick = () => { this.net.send({ t: 'leaveQueue' }); this.setQueueUI(null); };
+
+    // ---- instant match against bots (1v1 / 2v2 / 3v3) ----
+    this.botMode = '2v2';
+    for (const btn of this.$$('.bot-mode')) {
+      btn.onclick = () => {
+        this.botMode = btn.dataset.botMode;
+        for (const b of this.$$('.bot-mode')) b.classList.toggle('active', b === btn);
+        this.audio.uiClick();
+      };
+    }
+    this.$('bots-start').onclick = () => {
+      this.audio.uiClick();
+      this.net.send({
+        t: 'playBots',
+        mode: this.botMode,
+        difficulty: this.$('bots-difficulty').value,
+        map: this.mapChoice(),
+      });
+    };
     this.$('party-create').onclick = () => this.net.send({ t: 'partyCreate' });
     // private matches
     const privMode = this.$('private-mode');

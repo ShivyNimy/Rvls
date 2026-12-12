@@ -142,9 +142,25 @@
           <div id="map-pick" class="map-pick"></div>
         </div>
         <div id="mode-grid" class="mode-grid"></div>
+        <div class="panel" id="bots-panel">
+          <h3>Play against bots</h3>
+          <div class="muted">Instant match, bots fill both teams. Unranked — nothing is added to your record.</div>
+          <div class="row" id="bots-row">
+            <button class="btn small bot-mode" data-bot-mode="1v1">1v1</button>
+            <button class="btn small bot-mode active" data-bot-mode="2v2">2v2</button>
+            <button class="btn small bot-mode" data-bot-mode="3v3">3v3</button>
+            <select id="bots-difficulty" class="field inline">
+              <option value="recruit">Recruit</option>
+              <option value="veteran" selected>Veteran</option>
+              <option value="elite">Elite</option>
+            </select>
+            <button id="bots-start" class="btn small primary">Start match</button>
+          </div>
+        </div>
         <div id="queue-panel" class="panel hidden">
           <h3 id="queue-title">Finding match…</h3>
           <div class="queue-status" id="queue-status">Searching for players</div>
+          <div class="muted" id="queue-bots-note">Bots fill any empty slot after 6 s, so a match always starts.</div>
           <button id="cancel-queue" class="btn danger">Cancel</button>
         </div>
         <div class="panel" id="private-panel">

@@ -15,8 +15,9 @@ import { join, resolve } from 'node:path';
 
 import { buildWeaponModel } from '../client/src/viewmodel.js';
 import { hipRotation } from '../client/src/animator.js';
-import { generateSurface, SURFACE_KINDS } from '../client/src/materials.js';
+import { generateSurface, SURFACE_KINDS, generateSkyEquirect } from '../client/src/materials.js';
 import { WEAPONS } from '../shared/weapons.js';
+import { MAP_LIST } from '../shared/maps.js';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const OUT = join(ROOT, 'docs/images');
@@ -299,6 +300,38 @@ function renderFirstPerson({ dim = false, file = 'firstperson-preview.png', only
   writePng(join(OUT, file), W, H, out);
 }
 
+// ---- sky sheets: what the sky dome + IBL actually look like ----
+// The environment is generated from these pixels, so rendering them straight
+// out is an honest review of the lighting mood of each map.
+function renderSkies() {
+  const W = 512, H = 256;
+  const maps = MAP_LIST;
+  const cols = 1, rows = maps.length;
+  const out = Buffer.alloc(W * H * rows * 4, 255);
+  maps.forEach((map, index) => {
+    const sky = generateSkyEquirect({
+      width: W,
+      height: H,
+      skyTop: map.skyTop ?? map.sky,
+      horizon: map.skyHorizon ?? map.fog?.[0] ?? map.sky,
+      ground: map.skyGround ?? map.ground,
+      sunDir: map.sun?.pos ? new THREE.Vector3(...map.sun.pos) : new THREE.Vector3(1, 1, 0),
+      sunColor: map.sun?.color ?? 0xffffff,
+      haze: map.theme === 'desert' ? 0.75 : 0.45,
+    });
+    for (let i = 0; i < W * H; i++) {
+      const o = (index * W * H + i) * 4;
+      out[o] = sky.data[i * 4];
+      out[o + 1] = sky.data[i * 4 + 1];
+      out[o + 2] = sky.data[i * 4 + 2];
+      out[o + 3] = 255;
+    }
+    console.log(`  ${map.name}: zenith → horizon → ground`);
+  });
+  console.log('skies (equirectangular, top = zenith):');
+  writePng(join(OUT, 'sky-preview.png'), W, H * rows, out);
+}
+
 // ---- material sheet render (albedo | normal, per surface) ----
 function renderMaterials() {
   const S = 160, COLS = 3, kinds = SURFACE_KINDS;
@@ -334,3 +367,4 @@ if (solo > 0 && process.argv[solo + 1]) {
   renderFirstPerson({ dim: true, only: id, cell: [1440, 810], cols: 1, file: `firstperson-${id}.png` });
 }
 renderMaterials();
+renderSkies();

@@ -548,3 +548,10 @@ html[data-scheme="touch"] #click-to-play { display: none; }
   box-shadow: 0 0 0 1px rgba(96,165,250,.5), 0 12px 30px -18px rgba(37,99,235,.9);
 }
 .map-card.selected b { color: #dbeafe; }
+
+/* Play page: instant bots match */
+#bots-panel { margin-top: 18px; }
+#bots-panel .row { gap: 8px; flex-wrap: wrap; align-items: center; }
+.btn.bot-mode { min-width: 62px; }
+.btn.bot-mode.active { background: var(--accent2); color: #10131a; border-color: var(--accent2); font-weight: 700; }
+#queue-bots-note { margin-top: 6px; font-size: 12px; }

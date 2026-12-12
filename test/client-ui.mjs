@@ -310,6 +310,23 @@ loginBtn.click();
 check('guest mode sends a guest request', net.sent.some(m => m.t === 'guest'));
 window.document.getElementById('tab-login').click();
 
+// --- instant match vs bots (1v1 / 2v2 / 3v3) ---
+{
+  const startBtn = window.document.getElementById('bots-start');
+  check('the play page offers an instant bots match', !!startBtn);
+  net.sent.length = 0;
+  window.document.querySelectorAll('.bot-mode').forEach(b => { if (b.dataset.botMode === '3v3') b.click(); });
+  check('choosing 3v3 marks the button', window.document.querySelector('.bot-mode[data-bot-mode="3v3"]').classList.contains('active'));
+  window.document.getElementById('bots-difficulty').value = 'elite';
+  startBtn.click();
+  const req = net.sent.find(m => m.t === 'playBots');
+  check('starting a bots match sends the mode', !!req && req.mode === '3v3');
+  check('starting a bots match sends the difficulty', !!req && req.difficulty === 'elite');
+  check('starting a bots match sends the chosen map', !!req && 'map' in req);
+  const modeCards = window.document.querySelectorAll('#mode-grid .mode-card').length;
+  check(`the queue modes are still there alongside it (${modeCards})`, modeCards >= 6);
+}
+
 // --- friends ---
 ui.showPage('friends');
 check('friends list rendered', window.document.getElementById('friend-list').innerHTML.includes('Buddy'));

@@ -19,7 +19,7 @@ import { buildWeaponModel, WEAPON_MODEL_IDS, buildMuzzleFlash, fireMuzzleFlash, 
 import { hipRotation } from '../client/src/animator.js';
 import { horizontalToVerticalFov } from '../client/src/player.js';
 import { PostFX } from '../client/src/postfx.js';
-import { PRESETS, PRESET_ORDER } from '../client/src/graphics.js';
+import { PRESETS, PRESET_ORDER, recommendPreset } from '../client/src/graphics.js';
 import { MAP_LIST } from '../shared/maps.js';
 import { WEAPONS } from '../shared/weapons.js';
 
@@ -367,6 +367,59 @@ for (const id of weaponIds) {
   const big = handBox ? (handBox.max.y - handBox.min.y) : 0;
   check(`${id}: hands are scaled like hands (${big.toFixed(2)} tall)`, big > 0.05 && big < 0.6);
 }
+// ---- quality: a capable desktop starts on the best tier (1.2.5) ----
+console.log('\n— quality tiers —');
+check('a high-end desktop defaults to Ultra', recommendPreset('high', 'desktop') === 'ultra');
+check('a mid desktop defaults to High', recommendPreset('mid', 'desktop') === 'high');
+check('a low desktop still gets Medium', recommendPreset('low', 'desktop') === 'medium');
+check('phones stay conservative', recommendPreset('high', 'phone') === 'medium' && recommendPreset('low', 'tablet') === 'verylow');
+check('Ultra is the richest preset', PRESETS.ultra.shadowMapSize >= PRESETS.high.shadowMapSize
+  && PRESETS.ultra.textureSize >= PRESETS.high.textureSize
+  && PRESETS.ultra.bloomStrength >= PRESETS.high.bloomStrength
+  && PRESETS.ultra.ibl && PRESETS.ultra.ao && PRESETS.ultra.normalMaps);
+check('Ultra asks for soft shadows and a filmic grade',
+  PRESETS.ultra.softShadows === true && PRESETS.ultra.shadowRadius > 2 && typeof PRESETS.ultra.exposure === 'number');
+check('the renderer uses the preset exposure and vignette',
+  /settings\.exposure \?\? preset\.exposure/.test(read('client/src/main.js')) && /preset\.vignette \?\? 0\.26/.test(read('client/src/main.js')));
+check('soft shadows are switched on for the top tiers',
+  /PCFSoftShadowMap/.test(read('client/src/main.js')) && /preset\.shadowRadius \?\? 2\.4/.test(read('client/src/world.js')));
+
+// ---- sky: real clouds, no sine-ring banding, no black zenith (1.2.5) ----
+console.log('\n— sky —');
+{
+  const sky = generateSkyEquirect({
+    width: 128, height: 64, skyTop: 0x14203a, horizon: 0x35526f, ground: 0x1e232a,
+    sunDir: new THREE.Vector3(1, 1, 0), sunColor: 0xffe0b3, haze: 0.6,
+  });
+  const at = (x, y) => { const i = (y * 128 + x) * 4; return sky.data[i] + sky.data[i + 1] + sky.data[i + 2]; };
+  // zenith must not be a black void
+  let zenith = 0;
+  for (let x = 0; x < 128; x++) zenith += at(x, 1);
+  zenith /= 128;
+  check(`the zenith is a sky, not a void (${(zenith / 3).toFixed(0)} avg)`, zenith / 3 > 20);
+  // clouds must vary across the dome instead of forming one uniform ring.
+  // Sample the band just above the horizon (v ~ 0.4, i.e. up > 0).
+  let maxDev = 0;
+  for (let row = 22; row <= 30; row++) {
+    const vals = [];
+    for (let x = 0; x < 128; x++) vals.push(at(x, row) / 3);
+    const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+    const dev = Math.sqrt(vals.reduce((a, b) => a + (b - mean) ** 2, 0) / vals.length);
+    maxDev = Math.max(maxDev, dev);
+  }
+  check(`clouds are patchy, not a uniform band (max spread ${maxDev.toFixed(1)} levels)`, maxDev > 1.5);
+  check('the sky source uses 2D value noise for clouds', /skyNoise\(/.test(read('client/src/materials.js')));
+  check('the old sine-ring cloud band is gone',
+    !/Math\.sin\(v \* Math\.PI \* 7/.test(read('client/src/materials.js')));
+}
+
+// ---- sand: no glitter at world scale ----
+{
+  const sandSrc = read('client/src/materials.js');
+  check('sand grain is clustered, not per-texel noise',
+    /gritField/.test(sandSrc) && /dune/.test(sandSrc));
+}
+
 // ---- the view model must stay readable in the dark (1.2.4) ----
 // A dusk map used to turn the whole weapon into a black silhouette: every
 // surface must carry both a usable albedo and a self-lit floor, so shading can

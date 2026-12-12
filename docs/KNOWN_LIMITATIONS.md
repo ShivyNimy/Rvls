@@ -207,3 +207,21 @@ segments as separate blocks, and the support arm is a short sleeve stub rather
 than a full forearm. Judged only through the software rasteriser
 (`scripts/render-previews.mjs`): there is no GPU browser in the build
 environment, so the in-engine result has not been seen directly.
+
+## Graphics verification (1.2.5)
+
+The sky, the surface textures and the view model are rendered offline
+(`scripts/render-previews.mjs` → `sky-preview.png`, `materials-preview.png`,
+`firstperson-*.png`) and checked numerically by the `graphics2` suite. There is
+no GPU browser in the build environment, so **in-engine** appearance — tone
+mapping, bloom, soft shadow quality, the interaction of IBL with fog — has not
+been seen directly, only reasoned about from the presets. If a preset looks
+wrong on real hardware, the numbers in `client/src/graphics.js` are the place to
+change it, and the offline renders will not catch it.
+
+## Bots and match statistics (1.2.5)
+
+Bot matches are unranked by design: no wins, kills, XP or credits are recorded.
+That keeps the leaderboard honest, but it also means a player who only plays
+against bots makes no progression at all. Ranked progression requires matches
+with at least one other human.

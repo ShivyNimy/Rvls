@@ -1,6 +1,59 @@
 # FRAGLINE — updates
 
-## Release notes — 1.2.4
+## Release notes — 1.2.5
+
+### Play 1v1 / 2v2 / 3v3 against bots
+The play page has a **Play against bots** panel: pick a team size (1v1, 2v2 or
+3v3), a difficulty (Recruit, Veteran, Elite) and press Start. The match begins
+immediately — no queue, no map vote, bots filling both teams around you — on
+the map chosen in the map row.
+
+* `playBots {mode, difficulty, map}` on the server; `startMatch` grew an options
+  argument (`difficulty`, `unranked`).
+* Difficulty is real: it sets bot skill, reaction time and how hard they push
+  (`BOT_DIFFICULTY`: recruit 0.34 / veteran 0.62 / elite 0.88, reaction 320 /
+  190 / 110 ms).
+* **These matches are unranked on purpose.** Bots never touch your wins, kills,
+  XP or credits — the end screen says `UNRANKED MATCH — WIN/LOSS` and the
+  results table still shows the scoreboard. Farming bots must not move anybody
+  up the leaderboard.
+* The queue panel now says what it always did: bots fill empty slots after a
+  few seconds, so a match always starts.
+
+### Bots actually fight now
+Measured, not guessed: with instrumentation on the server, bots were *thinking*
+70 times per five seconds, had two enemies each, and fired **zero** shots — the
+line-of-sight check rejected every target. Two causes:
+
+* Bot navigation picked the nearest waypoint to the enemy, which put two bots on
+  opposite faces of the same container, a metre apart, with a wall between them.
+  Waypoints are now scored by whether they can *see* the enemy (a raycast from
+  the waypoint to the target), so bots route around cover instead of into it.
+* Walking into a wall ground them to a halt. A blocked step now flips the strafe
+  and re-routes sideways.
+* Aim error was a fixed 11–19° regardless of range, and bursts were long. At
+  close quarters that was a miss machine; error now scales down to 0.8–3° by
+  skill, bursts are shorter and follow-ups come sooner.
+
+Result on the same 20 s Foundry FFA: 0 shots / 0 kills → **45 shots, 26 hits,
+2 kills**, and the `bots` suite went from 1–2 combat events to 24.
+
+### Graphics
+* **Ultra is the default on a capable desktop** (High on mid, Medium on low;
+  phones stay conservative). Ultra now also asks for a wider shadow penumbra
+  and a slightly stronger filmic grade (`shadowRadius`, `exposure`, `vignette`),
+  and `applyGraphics()` reads `preset.exposure` / `preset.vignette` instead of
+  hard-coding them.
+* **Sky rework.** The "clouds" were a single sine ring wrapped around the dome,
+  which read as regular squiggles. They are now a seamless 2D value-noise field
+  laid out in angle/elevation space, tinted by the sun. Foundry and Spire also
+  got their near-black zeniths lifted, so the sky is a sky instead of a void
+  (`docs/images/sky-preview.png` renders all three directly from the generator).
+* **Sand no longer glitters.** The ground recipe was dominated by per-texel
+  noise, which at 10 m tiling turned into a salt flat. Grain is now clustered
+  and low-amplitude, with dunes and wind ripples carrying the large-scale look.
+
+## Previous release — 1.2.4
 
 * **The weapon was a black silhouette.** On a dusk map the first-person model
   had no light of its own: the sun was behind it, so every surface collapsed to

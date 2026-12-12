@@ -6,7 +6,7 @@
 // ============================================================
 
 export const APP_NAME = 'FRAGLINE';
-export const APP_VERSION = '1.2.4';
+export const APP_VERSION = '1.2.5';
 export const PROTOCOL_VERSION = 1;           // bump when client/server messages change incompatibly
 export const MIN_CLIENT_VERSION = '1.1.0';   // older clients are warned, not blocked
 export const DATA_VERSION = 2;               // db.json schema version
@@ -14,6 +14,16 @@ export const DATA_VERSION = 2;               // db.json schema version
 export const RELEASE_CHANNEL = 'stable';
 
 export const RELEASE_NOTES = [
+  {
+    version: '1.2.5',
+    date: '2026-12-12',
+    highlights: [
+      'Play 1v1 / 2v2 / 3v3 against bots instantly from the play page — pick a difficulty, press start, no queue and no map vote',
+      'Graphics: capable desktops now default to Ultra (soft shadows, IBL, bloom, 2048 shadows, AA), with a filmic grade',
+      'Sky rework: real patchy clouds instead of a sine-wave ring, and the night maps no longer have a black hole at the zenith',
+      'Ground no longer glitters like a salt flat — sand is dunes, wind ripples and clustered grit',
+    ],
+  },
   {
     version: '1.2.4',
     date: '2026-12-12',

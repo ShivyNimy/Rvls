@@ -41,16 +41,23 @@ export const PRESETS = {
     targetFps: 144, dynamicScale: false, antialias: true,
     textures: 1, textureSize: 512, accentLights: 5, ibl: true, bloom: true,
     bloomStrength: 0.55, normalMaps: true, ao: true,
+    // 1.2.5: soft PCF shadows, a little more exposure headroom and a slightly
+    // wider contact shadow blur for the top tier
+    softShadows: true, shadowRadius: 3.6, exposure: 1.08, vignette: 0.22,
   },
 };
 
 export const PRESET_ORDER = ['verylow', 'low', 'medium', 'high', 'ultra'];
 
-// Hardware tier → recommended preset
+// Hardware tier → recommended preset.
+// 1.2.5: a capable desktop now starts on Ultra instead of High — the whole
+// point of the top tier is that it is the default when the machine can take
+// it. Anything weaker falls back one step at a time, and players can still
+// pin a preset (settings.quality) or flip battery mode.
 export function recommendPreset(tier, formFactor = 'desktop') {
   const mobile = formFactor === 'phone' || formFactor === 'tablet';
   if (mobile) return tier === 'high' ? 'medium' : tier === 'mid' ? 'low' : 'verylow';
-  return tier === 'high' ? 'high' : tier === 'mid' ? 'medium' : 'low';
+  return tier === 'high' ? 'ultra' : tier === 'mid' ? 'high' : 'medium';
 }
 
 export function resolvePreset(settings, caps) {

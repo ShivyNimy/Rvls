@@ -77,6 +77,72 @@ for (let round = 0; round < 3; round++) {
   a.ws.send(JSON.stringify({ t: 'leaveMatch' }));
   await sleep(200);
 }
+// ---- instant team matches against bots (2v2 / 3v3) ----
+console.log('\n— team matches vs bots —');
+for (const [mode, diff, perTeam] of [['2v2', 'veteran', 2], ['3v3', 'elite', 3], ['1v1', 'recruit', 1]]) {
+  const c = await client();
+  c.ws.send(JSON.stringify({ t: 'guest', username: 'TeamBot' + mode + process.pid }));
+  await on(c, 'authOk');
+  const t0 = Date.now();
+  c.ws.send(JSON.stringify({ t: 'playBots', mode, difficulty: diff, map: 'foundry' }));
+  const start = await on(c, 'matchStart');
+  const roster = await on(c, 'roster');
+  const startedIn = Date.now() - t0;
+  const teams = {};
+  for (const p of roster.players) teams[p.team] = (teams[p.team] || 0) + 1;
+  check(`${mode}: starts instantly (${startedIn} ms, no queue or vote)`, startedIn < 1500);
+  check(`${mode}: both teams are full (${JSON.stringify(teams)})`,
+    teams.A === perTeam && teams.B === perTeam);
+  check(`${mode}: the empty slots are bots (${roster.players.filter(p => p.isBot).length})`,
+    roster.players.filter(p => p.isBot).length === perTeam * 2 - 1);
+  check(`${mode}: the difficulty reaches the client (${start.difficulty})`, start.difficulty === diff);
+  check(`${mode}: the match is unranked`, start.unranked === true);
+
+  // the bots have to actually play: they must roam, and the match must run
+  const wait = mode === '3v3' ? 20000 : 9000;
+  await sleep(wait);
+  const states = c.msgs.filter(m => m.t === 'state').length;
+  const frames = c.msgs.filter(m => m.t === 'state');
+  const track = new Map();
+  for (const f of frames) {
+    for (const p of f.players) {
+      if (!p.isBot) continue;
+      const e = track.get(p.id) || { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
+      e.minX = Math.min(e.minX, p.pos.x); e.maxX = Math.max(e.maxX, p.pos.x);
+      e.minZ = Math.min(e.minZ, p.pos.z); e.maxZ = Math.max(e.maxZ, p.pos.z);
+      track.set(p.id, e);
+    }
+  }
+  const roamed = [...track.values()].filter(e => (e.maxX - e.minX) > 4 || (e.maxZ - e.minZ) > 4).length;
+  const combat = c.msgs.filter(m => m.t === 'kill' || m.t === 'hurt' || m.t === 'hit').length;
+  check(`${mode}: the server simulates the match (${states} state frames)`, states > 60);
+  check(`${mode}: every bot roams the map (${roamed}/${track.size})`, roamed === track.size);
+  if (mode === '3v3') {
+    check(`3v3: the team fight produces combat (${combat} events in ${wait / 1000}s)`, combat >= 1);
+  }
+  c.ws.send(JSON.stringify({ t: 'leaveMatch' }));
+  await sleep(150);
+  c.ws.close();
+}
+
+// an unranked bot match must not touch the player's record
+{
+  const a = await client();
+  a.ws.send(JSON.stringify({ t: 'guest', username: 'NoStats' + process.pid }));
+  const auth = await on(a, 'authOk');
+  const before = auth.profile.stats.matches;
+  a.ws.send(JSON.stringify({ t: 'playBots', mode: '2v2', difficulty: 'veteran', map: 'foundry' }));
+  await on(a, 'matchStart');
+  await sleep(600);
+  a.ws.send(JSON.stringify({ t: 'leaveMatch' }));
+  await sleep(300);
+  a.ws.send(JSON.stringify({ t: 'getProfile' }));
+  const after = await on(a, 'profile');
+  check('an unranked bot match does not add to your match count',
+    after.profile.stats.matches === before);
+  a.ws.close();
+}
+
 check(`multiple maps exercised (${[...seen].join(', ')})`, seen.size >= 2);
 check(`bots actively fight (${totalCombat} combat events)`, totalCombat >= 3);
 

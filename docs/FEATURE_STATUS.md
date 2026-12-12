@@ -199,6 +199,12 @@ Statuses: **NOT STARTED** · **IN DEVELOPMENT** · **IMPLEMENTED** · **TESTING*
 ## Security
 | Feature | Status | Evidence |
 |---|---|---|
+| Bots find and fight enemies (LOS-aware routing, wall shuffle) | VERIFIED | Instrumented: 0 shots before, 45 shots / 26 hits / 2 kills in 20 s after; `bots` suite logs 24 combat events |
+| 1v1 / 2v2 / 3v3 instant matches against bots | VERIFIED | `playBots` protocol; `bots` suite checks instant start, full teams, bot fill, difficulty and 9-20 s of live simulation per mode; `client-ui` covers the panel |
+| Bot difficulty (skill, reaction, aggression) | VERIFIED | `BOT_DIFFICULTY` in `server/app.js`; difficulty reaches the client in `matchStart` |
+| Bot matches are unranked (no stats, no XP) | VERIFIED | `bots` suite: match count unchanged after an unranked match |
+| Graphics quality tiers (Ultra default on capable desktops) | VERIFIED | `graphics2` suite: preset ladder, soft shadows, preset exposure/vignette wiring |
+| Sky with 2D cloud field, no black zenith | VERIFIED | `generateSkyEquirect` + `docs/images/sky-preview.png`; `graphics2` measures zenith luminance and cloud patchiness |
 | View model readable in the dark (self-lit floor, no near-black albedo) | VERIFIED | `graphics2` suite scans every material of all 7 weapons; `docs/images/firstperson-night-preview.png` renders under the game's own light rig |
 | Test suites cannot touch the player database | VERIFIED | `test/run-all.mjs` starts its own server on :3123 with a temp data dir; player DB unchanged (7 accounts) after a full 750-check run |
 | Leaderboard without test accounts | VERIFIED | 730 leaked accounts purged; `scripts/purge-test-accounts.mjs` (dry run + `--apply`) |

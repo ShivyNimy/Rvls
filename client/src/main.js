@@ -148,15 +148,17 @@ function applyGraphics() {
   if (G.effects) G.effects.setQuality(settings.particles === false || battery ? 0 : preset.particles);
   // post processing: HDR bloom + ACES tone mapping (real, preset gated)
   const useBloom = preset.bloom === true && settings.bloom !== false && !battery;
+  // Ultra ships its own filmic grade; lower tiers keep the neutral one.
+  const exposure = settings.exposure ?? preset.exposure ?? 1;
   postfx.configure({
     bloom: useBloom,
-    bloomStrength: preset.bloomStrength ?? 0.45,
-    exposure: settings.exposure ?? 1,
-    vignette: settings.vignette === false ? 0 : 0.26,
+    bloomStrength: (preset.bloomStrength ?? 0.45) * (settings.bloomScale ?? 1),
+    exposure,
+    vignette: settings.vignette === false ? 0 : (preset.vignette ?? 0.26),
   });
   postfx.setSamples(preset.antialias ? 4 : 0);
   renderer.toneMapping = useBloom ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = settings.exposure ?? 1;
+  renderer.toneMappingExposure = exposure;
   rebuildWorldForQuality();
   document.documentElement.dataset.quality = auto ? `auto:${key}` : key;
   ui?.showDetectedHardware?.(caps);
@@ -476,10 +478,13 @@ net.on('matchEnd', (m) => {
   document.exitPointerLock?.();
   const me = m.results.find(r => r.id === G.yourId);
   const won = me?.won;
-  ui.$('me-title').textContent = m.practice ? 'PRACTICE COMPLETE' : won ? 'VICTORY' : 'DEFEAT';
+  const practiceLabel = m.unranked ? 'UNRANKED MATCH' : 'PRACTICE COMPLETE';
+  ui.$('me-title').textContent = m.practice ? (won ? `${practiceLabel} — WIN` : `${practiceLabel} — LOSS`) : won ? 'VICTORY' : 'DEFEAT';
   ui.$('me-title').style.color = won ? 'var(--good)' : 'var(--danger)';
   ui.$('me-score').textContent = `Final score ${m.score.A} — ${m.score.B}`;
-  ui.$('me-rewards').textContent = m.practice ? 'Practice — no rewards' : `+${me?.xp || 0} XP • +${me?.credits || 0} ◈`;
+  ui.$('me-rewards').textContent = m.practice
+    ? (m.unranked ? `Unranked vs bots (${m.difficulty || 'veteran'}) — no rewards, no stats` : 'Practice — no rewards')
+    : `+${me?.xp || 0} XP • +${me?.credits || 0} ◈`;
   ui.$('me-table').innerHTML = `<tr><th>Player</th><th>K</th><th>D</th></tr>` +
     m.results.sort((a, b) => b.kills - a.kills).map(r =>
       `<tr${r.id === G.yourId ? ' style="color:var(--accent2);font-weight:700"' : ''}><td>${r.name}${r.isBot ? ' (bot)' : ''}</td><td>${r.kills}</td><td>${r.deaths}</td></tr>`).join('');

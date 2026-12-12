@@ -18,8 +18,8 @@ const FOUNDRY = {
   ambient: 0x445566, ambientIntensity: 0.55,
   ground: 0x3a3f46, groundDetail: 0x2e333a,
   bounds: 70, // playable half-extent  // --- art direction (phase 22 renderer) ---
-  skyTop: 0x0d131d, skyHorizon: 0x28394d, skyGround: 0x1e232a, skyIntensity: 0.9,
-  hemiSky: 0x3d5470, hemiGround: 0x1a1d22, ambientLift: 0.1,
+  skyTop: 0x14203a, skyHorizon: 0x35526f, skyGround: 0x1e232a, skyIntensity: 1.0,
+  hemiSky: 0x4d6b8c, hemiGround: 0x1e2228, ambientLift: 0.14,
   groundMaterial: 'asphalt', groundTile: 5, dustColor: 0xffd9a8,
   shadowExtent: 34, aoRadius: 1.9,
   lights: [
@@ -159,8 +159,8 @@ const SPIRE = {
   ambient: 0x39465c, ambientIntensity: 0.6,
   ground: 0x2b3038, groundDetail: 0x242830,
   bounds: 68,  // --- art direction (phase 22 renderer) ---
-  skyTop: 0x080b12, skyHorizon: 0x18202e, skyGround: 0x14171d, skyIntensity: 0.85,
-  hemiSky: 0x2b3d5c, hemiGround: 0x14171c, ambientLift: 0.09,
+  skyTop: 0x0f1a30, skyHorizon: 0x27405e, skyGround: 0x151a22, skyIntensity: 0.95,
+  hemiSky: 0x3a5478, hemiGround: 0x191d24, ambientLift: 0.12,
   groundMaterial: 'tile', groundTile: 4.5, dustColor: 0xa9d8ff,
   shadowExtent: 32, aoRadius: 1.6,
   lights: [

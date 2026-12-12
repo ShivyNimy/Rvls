@@ -212,14 +212,26 @@ const SURFACES = {
   },
 
   // sand / desert ground with wind ripples
+  // Desert ground. The old recipe was dominated by per-texel noise, which at
+  // world scale turned into glitter (a salt flat, not sand). Grain is now low
+  // amplitude and clustered, dunes carry the large-scale variation, and the
+  // tone wanders slowly so a 10 m tile no longer repeats visibly.
   sand(c, size, rand, o) {
     const { u, v, f, n } = c;
-    const ripple = 0.5 + 0.5 * Math.sin((c.px / size) * 60 + f(16, 3, 2) * 8);
-    const grain = f(17, 14, 3) * 0.6 + n * 0.4;
-    const height = 0.45 + ripple * 0.2 + grain * 0.2;
-    const base = 0.46 + grain * 0.12 + ripple * 0.05;
-    u[0] = base; u[1] = base * 0.9; u[2] = base * 0.74;
-    v[0] = 0.92 - grain * 0.08;
+    const t = c.px / size;
+    // wind ripples: long, soft, slightly irregular
+    const ripple = 0.5 + 0.5 * Math.sin(t * 46 + f(16, 3, 2) * 6 + (c.py / size) * 3);
+    // dunes / patches: two low frequencies, no aliasing at distance
+    const dune = f(2, 2, 3) * 0.55 + f(5, 4, 2) * 0.45;
+    // clustered grit: breaks up the smooth gradient without sparkling
+    const gritField = f(17, 6, 3);
+    const grit = Math.max(0, gritField - 0.45) * 0.5 + n * 0.06;
+    const height = 0.40 + ripple * 0.16 + dune * 0.22 + grit * 0.16;
+    const tone = 0.46 + dune * 0.16 + ripple * 0.06 + grit * 0.05;
+    u[0] = tone;
+    u[1] = tone * 0.90 + 0.01;
+    u[2] = tone * 0.70;
+    v[0] = 0.90 - grit * 0.06;
     v[1] = 0.0;
     o.height[0] = height;
   },
@@ -658,6 +670,21 @@ export function rayHitsBoxes(origin, dir, maxDist, boxes, ignoreMesh = null, bia
 // Equirectangular sky as raw pixels, then PMREM-filtered for real IBL:
 // metals get reflections, everything gets soft ambient light that matches
 // the sky instead of a flat hemisphere colour.
+// Deterministic 2D value noise (smoothstep interpolation) for the sky. Cheap
+// enough to run once per map while the dome is generated.
+function skyHash(x, y) {
+  const h = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+  return h - Math.floor(h);
+}
+function skyNoise(x, y) {
+  const xi = Math.floor(x), yi = Math.floor(y);
+  const xf = x - xi, yf = y - yi;
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  const a = skyHash(xi, yi), b = skyHash(xi + 1, yi);
+  const c = skyHash(xi, yi + 1), d = skyHash(xi + 1, yi + 1);
+  return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
+}
+
 export function generateSkyEquirect({ width = 256, height = 128, skyTop, horizon, ground, sunDir, sunColor, haze = 0.5, boost = 1 } = {}) {
   const data = new Uint8Array(width * height * 4);
   const top = new THREE.Color(skyTop ?? 0x1b2b45);
@@ -695,10 +722,27 @@ export function generateSkyEquirect({ width = 256, height = 128, skyTop, horizon
           c.r += sun.r * glow; c.g += sun.g * glow; c.b += sun.b * glow;
         }
       }
-      // faint cloud banding near the horizon
-      const band = Math.sin(v * Math.PI * 7 + Math.sin(phi * 3) * 1.4) * 0.5 + 0.5;
-      const cloud = Math.pow(band, 6) * (1 - Math.abs(up)) * 0.08;
-      c.r += cloud; c.g += cloud; c.b += cloud;
+      // Soft cirrus, sampled from a small value-noise field laid on the dome.
+      // The old version was a single sine ring, which read as regular squiggles
+      // wrapped around the sky; a 2D field gives patches instead, and sampling
+      // on a circle keeps it seamless where phi wraps.
+      if (up > 0.02) {
+        // sample in angle/elevation so the field stays seamless where phi wraps
+        // (8 noise cells per revolution) and never compresses into filaments
+        const nx = phi * 1.273;
+        const ny = (1 - up) * 3.2;
+        const n1 = skyNoise(nx, ny);
+        const n2 = skyNoise(nx * 2.0 + 5.3, ny * 2.0 + 1.7);
+        const n3 = skyNoise(nx * 4.0 + 17.9, ny * 4.0 + 9.4);
+        const field = n1 * 0.6 + n2 * 0.28 + n3 * 0.12;
+        const shape = Math.max(0, field - 0.5) / 0.5;
+        const fade = Math.pow(1 - up, 2.2) * Math.min(1, (up - 0.02) * 6);
+        const cloud = shape * fade * (0.14 + haze * 0.08);
+        // clouds pick up the sun's tint, so a sunset sky glows warm
+        c.r += cloud * (0.72 + sun.r * 0.4);
+        c.g += cloud * (0.76 + sun.g * 0.32);
+        c.b += cloud * (0.84 + sun.b * 0.26);
+      }
 
       const i = (y * width + x) * 4;
       const enc = new THREE.Color(

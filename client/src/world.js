@@ -143,7 +143,8 @@ export function buildWorld(scene, map, settings = {}, renderer = null) {
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.045;
-  sun.shadow.radius = 2.4;
+  // top tiers get a softer penumbra (read from the preset), low tiers stay cheap
+  sun.shadow.radius = preset.shadowRadius ?? 2.4;
   sun.target.position.set(0, 0, 0);
   group.add(sun);
   group.add(sun.target);
