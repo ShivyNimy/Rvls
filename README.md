@@ -9,13 +9,30 @@ audio; no third-party game assets, no copied code.
 npm install
 npm start            # http://localhost:3000  (server + client)
 npm run package      # build every artifact this machine can produce -> dist/
-npm test             # 15 automated suites, 595 checks
+npm test             # 19 automated suites, ~850 checks
 ```
 
 Requires Node 20+. The server hosts the client and the WebSocket match service
 on the same port. One project, one codebase; the platform layer (launcher,
 window, PWA, mobile shells) wraps the same client — see
 [`docs/PLATFORM_SUPPORT.md`](docs/PLATFORM_SUPPORT.md).
+
+## Get it from the download site
+
+`site/` is a standalone download page for this repository — the same thing the
+installers are, in the browser: version, size and sha256 of every build, and
+what to click on each platform.
+
+```bash
+npm run site:build     # copy dist/ builds + preview renders, write site/downloads.json
+npm run site           # http://localhost:4000
+```
+
+`scripts/build-site.mjs` reads `dist/build-summary.json`, so the page can only
+list files that were actually built; `scripts/serve-site.mjs` is a small static
+server (range requests included, so a 92 MB download can resume). Deploying it is
+a static upload — `site/vercel.json` is ready; regenerate the downloads first,
+because `site/downloads/` is generated and git-ignored.
 
 ## Install it
 

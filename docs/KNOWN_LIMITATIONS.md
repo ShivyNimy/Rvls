@@ -219,9 +219,33 @@ been seen directly, only reasoned about from the presets. If a preset looks
 wrong on real hardware, the numbers in `client/src/graphics.js` are the place to
 change it, and the offline renders will not catch it.
 
-## Bots and match statistics (1.2.5)
+## Bots and match statistics (1.2.5, credits changed in 1.2.6)
 
-Bot matches are unranked by design: no wins, kills, XP or credits are recorded.
-That keeps the leaderboard honest, but it also means a player who only plays
-against bots makes no progression at all. Ranked progression requires matches
-with at least one other human.
+Bot matches are unranked by design: no wins, kills or XP are recorded. That keeps
+the leaderboard honest. Since 1.2.6 they do pay credits, at a reduced rate
+(`min(150, 5 + 5·kills + win bonus)`, against `min(300, 15 + 9·kills + win
+bonus)` for a real match), so skins are reachable without an online opponent.
+Achievements, daily challenges and level-ups still require ranked play.
+
+Measured, not assumed: on Foundry a practice match sees roughly one bot kill
+every 15–20 s, and bots need ~40 s to close a 160 m spawn separation before
+they engage. A 1v1 to five eliminations therefore takes a few minutes. A
+scripted client that walks to the enemy and fires landed 3 eliminations in
+150 s; no automated probe has driven a full practice match to its end screen,
+so the payout was verified in `test/credits.mjs` at the reward function and
+asserted to be reachable from `endMatch` in `server/app.js`, not by playing a
+whole bot match to completion in CI.
+
+## Download site (1.2.6)
+
+`site/` is verified structurally and over HTTP by `test/site.mjs`, but — like the
+game itself — it has not been looked at in a real browser (none in the build
+environment). Layout, contrast and mobile breakpoints are unverified visually.
+
+Deployment: `site/vercel.json` is ready for a static deploy, but
+`site/downloads/` and `site/downloads.json` are generated and git-ignored, so a
+git-based Vercel build would publish a page with no downloads. Deploy with the
+build present (`node scripts/build-site.mjs` then upload `site/`), or host the
+installers elsewhere and point the manifest at them. No deployment was attempted
+from this environment: the largest artifact is a 92 MB `.exe`, which is past
+what the connected deployment tool can upload as a file payload.

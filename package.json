@@ -1,6 +1,6 @@
 {
   "name": "fragline",
-  "version": "1.2.5",
+  "version": "1.2.6",
   "description": "FRAGLINE \u2014 browser-based competitive FPS with an authoritative Node server",
   "main": "index.js",
   "scripts": {
@@ -18,7 +18,9 @@
     "package:mobile": "node scripts/build-mobile.mjs",
     "launch": "node desktop/launcher.mjs",
     "test:platform": "node test/platform.mjs",
-    "test:package": "node test/package.mjs"
+    "test:package": "node test/package.mjs",
+    "site": "node scripts/serve-site.mjs --port 4000",
+    "site:build": "node scripts/build-site.mjs"
   },
   "repository": {
     "type": "git",

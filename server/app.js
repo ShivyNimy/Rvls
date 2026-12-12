@@ -287,7 +287,8 @@ function endMatch(room, winner) {
   for (const p of room.players.values()) {
     const won = room.cfg.ffa ? p.id === winner : p.team === winner;
     let xp = 0, credits = 0, unlocked = [], completed = [], leveled = false;
-    if (!practice && p.userId) {
+    // practice is passed through: it pays credits but never rank (see progression.js)
+    if (p.userId) {
       const u = DB.getUser(p.userId);
       if (u) {
         // authoritative progression: stats, xp, credits, achievements, challenges

@@ -69,7 +69,17 @@ export function syncChallenges(user) {
 // result: { won, kills, deaths, headshots, shotsFired, shotsHit, bestStreak, mode, practice }
 export function applyMatchResult(user, result) {
   const out = { xp: 0, credits: 0, leveled: false, newLevel: user.stats.level, achievements: [], challenges: [] };
-  if (result.practice) return out; // practice never affects progression
+  if (result.practice) {
+    // Practice never touches rank, K/D, XP, achievements or challenge progress —
+    // but it does pay credits, at half rate and a lower cap. Without this a
+    // player who only ever plays bots could never unlock a 350+ credit skin.
+    const credits = Math.min(150, 5 + result.kills * 5 + (result.won ? 20 : 5));
+    user.stats.credits += credits;
+    out.credits = credits;
+    user.transactions.push({ type: 'earn', amount: credits, note: `${result.mode} practice reward`, date: Date.now() });
+    if (user.transactions.length > 60) user.transactions = user.transactions.slice(-60);
+    return out;
+  }
 
   const s = user.stats;
   s.matches++;

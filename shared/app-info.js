@@ -6,7 +6,7 @@
 // ============================================================
 
 export const APP_NAME = 'FRAGLINE';
-export const APP_VERSION = '1.2.5';
+export const APP_VERSION = '1.2.6';
 export const PROTOCOL_VERSION = 1;           // bump when client/server messages change incompatibly
 export const MIN_CLIENT_VERSION = '1.1.0';   // older clients are warned, not blocked
 export const DATA_VERSION = 2;               // db.json schema version
@@ -14,6 +14,14 @@ export const DATA_VERSION = 2;               // db.json schema version
 export const RELEASE_CHANNEL = 'stable';
 
 export const RELEASE_NOTES = [
+  {
+    version: '1.2.6',
+    date: '2026-12-12',
+    highlights: [
+      'Download site in site/ — real installers with size and sha256 straight from the build, run instructions per platform, and a local server for it (node scripts/serve-site.mjs)',
+      'Bot matches now pay credits (reduced rate, capped) so the 500 and 650 credit skins are reachable without an online match — rank, K/D and XP are still untouched',
+    ],
+  },
   {
     version: '1.2.5',
     date: '2026-12-12',

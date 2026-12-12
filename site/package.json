@@ -1,0 +1,5 @@
+{
+  "name": "fragline-site",
+  "private": true,
+  "description": "Static download site for FRAGLINE. Built by scripts/build-site.mjs, served by scripts/serve-site.mjs."
+}

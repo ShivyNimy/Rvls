@@ -6,8 +6,8 @@ Statuses: **NOT STARTED** · **IN DEVELOPMENT** · **IMPLEMENTED** · **TESTING*
 > **Verification method.** "VERIFIED" means an automated test in `test/`
 > exercises the behaviour and passes. Suites: `static`, `physics`, `maps`,
 > `client-ui`, `platform`, `e2e`, `voting`, `private`, `friends`, `loadouts`,
-> `progression`, `matchflow`, `bots`, `graphics2`, `exe`, `security`, `package`
-> (`npm test`).
+> `progression`, `matchflow`, `bots`, `graphics2`, `exe`, `security`, `package`,
+> `credits`, `site` (`npm test`).
 >
 > **Known verification gap (important, unfaked):** no browser was available in
 > the build environment (Chromium downloads are blocked by the network
@@ -203,6 +203,8 @@ Statuses: **NOT STARTED** · **IN DEVELOPMENT** · **IMPLEMENTED** · **TESTING*
 | 1v1 / 2v2 / 3v3 instant matches against bots | VERIFIED | `playBots` protocol; `bots` suite checks instant start, full teams, bot fill, difficulty and 9-20 s of live simulation per mode; `client-ui` covers the panel |
 | Bot difficulty (skill, reaction, aggression) | VERIFIED | `BOT_DIFFICULTY` in `server/app.js`; difficulty reaches the client in `matchStart` |
 | Bot matches are unranked (no stats, no XP) | VERIFIED | `bots` suite: match count unchanged after an unranked match |
+| Practice pays credits (1.2.6) | VERIFIED | `credits` suite: practice reward = min(150, 5 + 5·kills + win bonus); wins, K/D, XP, match count, achievements and challenges all unchanged |
+| Download site + build manifest | VERIFIED | `site` suite: every listed build's size and sha256 re-hashed from disk, no external requests, server driven over HTTP (200/206/404/405, traversal) |
 | Graphics quality tiers (Ultra default on capable desktops) | VERIFIED | `graphics2` suite: preset ladder, soft shadows, preset exposure/vignette wiring |
 | Sky with 2D cloud field, no black zenith | VERIFIED | `generateSkyEquirect` + `docs/images/sky-preview.png`; `graphics2` measures zenith luminance and cloud patchiness |
 | View model readable in the dark (self-lit floor, no near-black albedo) | VERIFIED | `graphics2` suite scans every material of all 7 weapons; `docs/images/firstperson-night-preview.png` renders under the game's own light rig |

@@ -1,5 +1,51 @@
 # FRAGLINE — updates
 
+## Release notes — 1.2.6
+
+### The download site
+
+A standalone website now lives in `site/`. It is plain HTML, CSS and one small
+script — no bundler, no fonts or assets from anybody else's server — and it
+sells nothing, because there is nothing to sell.
+
+```bash
+node scripts/build-site.mjs     # copy dist/ builds + renders, write downloads.json
+node scripts/serve-site.mjs     # http://localhost:4000
+```
+
+* `scripts/build-site.mjs` reads `dist/build-summary.json` (what
+  `scripts/build-all.mjs` actually produced), copies those files into
+  `site/downloads/`, hashes each one and writes `site/downloads.json`. The page
+  renders its cards **from that manifest**, so a button can only exist if the
+  file exists, with the size and sha256 of the bytes on disk.
+* `scripts/serve-site.mjs` is a small static server: correct MIME types,
+  `Content-Disposition: attachment`, `HEAD`, and HTTP range requests so a 92 MB
+  installer can resume.
+* The page states the real run instructions per platform: SmartScreen
+  *More info → Run anyway* on Windows, `apt install ./…deb` on Linux, Gatekeeper
+  on macOS, plus the launcher flags (`--no-window`, `--port`, `--selftest`,
+  `--version`).
+* `site/vercel.json` is included so the folder can be deployed as a static site
+  as-is. `site/downloads/` and `site/downloads.json` are generated and
+  git-ignored, exactly like `dist/` — regenerate them before deploying.
+* Verified by `test/site.mjs`: every manifest entry is checked against the file
+  on disk (size and sha256), the page is checked for external requests, and the
+  server is driven over real HTTP (200 / 206 / 404 / 405, traversal attempts).
+
+### Credits: practice now pays
+
+Bot matches used to pay nothing at all. That left a player who only plays bots
+with a 500-credit starting balance and no way to grow it, so the 500 and 650
+skins were unreachable without an online match.
+
+* `applyMatchResult` now settles practice matches instead of returning early:
+  `credits = min(150, 5 + kills·5 + (won ? 20 : 5))`.
+* Ranked rewards are unchanged and still better: `min(300, 15 + kills·9 +
+  (won ? 40 : 10))`, daily +250, level-up `150 × new level`, achievements
+  50–600, challenges 100–200.
+* Practice still never touches wins, losses, kills, deaths, XP, achievements,
+  challenges or the leaderboard — `test/credits.mjs` asserts every one of those.
+
 ## Release notes — 1.2.5
 
 ### Play 1v1 / 2v2 / 3v3 against bots
@@ -13,10 +59,11 @@ the map chosen in the map row.
 * Difficulty is real: it sets bot skill, reaction time and how hard they push
   (`BOT_DIFFICULTY`: recruit 0.34 / veteran 0.62 / elite 0.88, reaction 320 /
   190 / 110 ms).
-* **These matches are unranked on purpose.** Bots never touch your wins, kills,
-  XP or credits — the end screen says `UNRANKED MATCH — WIN/LOSS` and the
-  results table still shows the scoreboard. Farming bots must not move anybody
-  up the leaderboard.
+* **These matches are unranked on purpose.** Bots never touch your wins, kills
+  or XP — the end screen says `UNRANKED MATCH — WIN/LOSS` and the results table
+  still shows the scoreboard. Farming bots must not move anybody up the
+  leaderboard. *(1.2.6: practice does pay credits, at a reduced rate — see
+  below.)*
 * The queue panel now says what it always did: bots fill empty slots after a
   few seconds, so a match always starts.
 

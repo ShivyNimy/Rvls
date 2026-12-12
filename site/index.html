@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FRAGLINE — download the arena FPS</title>
+<meta name="description" content="FRAGLINE is a fast, bright arena FPS. Download the single-file build for Windows, Linux or macOS, run it, and play 1v1 / 2v2 / 3v3 against bots or friends.">
+<meta name="theme-color" content="#0e1118">
+<link rel="icon" href="img/favicon.png" type="image/png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="nav">
+  <a class="brand" href="#top">
+    <span class="brand-mark">FRAG<span>LINE</span></span>
+    <span class="brand-ver" id="nav-version">1.2.5</span>
+  </a>
+  <nav class="nav-links">
+    <a href="#download">Download</a>
+    <a href="#run">How to run</a>
+    <a href="#features">Features</a>
+    <a href="#faq">FAQ</a>
+  </nav>
+  <a class="btn btn-small btn-primary" href="#download">Get the game</a>
+</header>
+
+<main id="top">
+
+  <section class="hero">
+    <div class="hero-copy">
+      <p class="eyebrow">Arena FPS · free · single file</p>
+      <h1>Download FRAGLINE<br><span class="dim">and be in a match in 30 seconds.</span></h1>
+      <p class="lede">
+        A fast, bright arena shooter with a strong first-person model, procedural weapons,
+        three maps and instant 1v1 / 2v2 / 3v3 matches against bots. One file, no installer,
+        no launcher, no account required to start.
+      </p>
+      <div class="hero-actions">
+        <a class="btn btn-primary btn-download" id="hero-download" href="#download">
+          <span class="btn-title">Download for Windows</span>
+          <span class="btn-sub" id="hero-download-sub">x64 · single .exe</span>
+        </a>
+        <a class="btn btn-ghost" href="#download">Other platforms</a>
+      </div>
+      <p class="fineprint" id="hero-hash">sha256 —</p>
+    </div>
+    <figure class="hero-shot">
+      <img src="img/firstperson-vk7.png" alt="First-person view of the VK-7 Carbine in FRAGLINE" width="1440" height="810">
+      <figcaption>Actual in-engine render: the VK-7 in hip pose, game lighting.</figcaption>
+    </figure>
+  </section>
+
+  <section class="strip">
+    <img src="img/firstperson-night-preview.png" alt="All seven weapons rendered in the dark-map light rig" loading="lazy">
+    <img src="img/sky-preview.png" alt="The sky of each of the three maps" loading="lazy">
+    <img src="img/weapons-preview.png" alt="Weapon model sheet" loading="lazy">
+  </section>
+
+  <section id="download" class="section">
+    <h2>Download</h2>
+    <p class="section-lede">
+      Every build is the same game — pick the one for your machine. The Windows build is a
+      single executable with Node and the whole game inside it; nothing else to install.
+    </p>
+    <div class="downloads" id="download-list">
+      <p class="muted" id="download-loading">Loading builds…</p>
+    </div>
+
+    <details class="checksum">
+      <summary>Checksums and build details</summary>
+      <table class="table" id="hash-table">
+        <thead><tr><th>File</th><th>Size</th><th>sha256</th></tr></thead>
+        <tbody id="hash-body"></tbody>
+      </table>
+      <p class="muted" id="build-meta">Built —</p>
+    </details>
+  </section>
+
+  <section id="run" class="section">
+    <h2>How to run it</h2>
+    <div class="steps">
+      <article class="step">
+        <span class="step-n">1</span>
+        <h3>Download the file</h3>
+        <p>Windows: <code>FRAGLINE-windows-x64.exe</code>, about 92 MB. Nothing else is needed — no Node.js, no installer, no extra folders.</p>
+      </article>
+      <article class="step">
+        <span class="step-n">2</span>
+        <h3>Double-click it</h3>
+        <p>The game unpacks itself into <code>%LOCALAPPDATA%\FRAGLINE</code> on first run, starts its own local server and opens the game window.</p>
+      </article>
+      <article class="step">
+        <span class="step-n">3</span>
+        <h3>SmartScreen, first time only</h3>
+        <p>The build is not code-signed, so Windows shows <em>“Windows protected your PC”</em>. Choose <strong>More info → Run anyway</strong>. Every later launch is silent.</p>
+      </article>
+      <article class="step">
+        <span class="step-n">4</span>
+        <h3>Pick a mode and play</h3>
+        <p><strong>Play against bots</strong> for an instant 1v1 / 2v2 / 3v3, or queue a ranked mode to play with friends. Your account and progress live in <code>%LOCALAPPDATA%\FRAGLINE\data</code>.</p>
+      </article>
+    </div>
+    <div class="callout">
+      <h3>Command line, if you want it</h3>
+      <pre><code>FRAGLINE-windows-x64.exe                 <span class="c"># play</span>
+FRAGLINE-windows-x64.exe --no-window     <span class="c"># server only, open the URL yourself</span>
+FRAGLINE-windows-x64.exe --port 3000     <span class="c"># pick the port</span>
+FRAGLINE-windows-x64.exe --selftest      <span class="c"># verify the payload</span>
+FRAGLINE-windows-x64.exe --version</code></pre>
+    </div>
+  </section>
+
+  <section id="features" class="section">
+    <h2>What is in it</h2>
+    <div class="cards">
+      <article class="card">
+        <h3>1v1 / 2v2 / 3v3 against bots</h3>
+        <p>Instant unranked matches, three difficulties (Recruit, Veteran, Elite). Bots route around cover, hold sight lines and actually fight each other.</p>
+      </article>
+      <article class="card">
+        <h3>Your map, not a vote</h3>
+        <p>Foundry, Dusk Yards and Spire. Pick one and the match starts on it — the lobby only votes when you choose “Any map”.</p>
+      </article>
+      <article class="card">
+        <h3>Seven procedural weapons</h3>
+        <p>VK-7, Wasp-9, Mule-12, Longbow, P9, Hornet and the knife — modelled from primitives with distinct handling, recoil and skins.</p>
+      </article>
+      <article class="card">
+        <h3>Progression that records real play</h3>
+        <p>XP, levels, credits, daily rewards, challenges and achievements. Bot matches are unranked on purpose: they pay credits, never rank.</p>
+      </article>
+      <article class="card">
+        <h3>Friends and private matches</h3>
+        <p>Parties, match codes, an invite list and a friends panel — the server is the same one that runs the bots, so a friend joins with a link.</p>
+      </article>
+      <article class="card">
+        <h3>Runs on your machine</h3>
+        <p>The server is local. Single-player and bot matches work with no internet at all; the same code serves multiplayer when you host it.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="specs section">
+    <h2>Requirements</h2>
+    <div class="specs-grid">
+      <div><h3>Windows</h3><p>Windows 10 or newer, x64. 4 GB RAM. Any GPU with WebGL 2. ~300 MB on disk.</p></div>
+      <div><h3>Linux</h3><p>.deb for Debian/Ubuntu, or the portable <code>.tar.gz</code> / <code>.zip</code> with Node inside. Same GPU requirement.</p></div>
+      <div><h3>macOS</h3><p>Universal zip (Intel + Apple silicon). Unsigned: right-click the app and choose Open the first time.</p></div>
+    </div>
+  </section>
+
+  <section id="faq" class="section">
+    <h2>Questions</h2>
+    <details><summary>Is it free?</summary><p>Yes. There is nothing to buy: credits in the game are earned by playing, and skins are cosmetic.</p></details>
+    <details><summary>How do I afford the 350 / 500 / 650 credit skins?</summary>
+      <p>Skins cost <strong>200 + 150 per tier</strong>, so the VK-7 set is 200, 350, 500 and 650 credits. You start with <strong>500</strong>, which already covers the 350 one — open <em>Shop</em>, pick the skin, and it is yours before your first match.</p>
+      <p>To earn more: every match pays <code>15 + 9 per elimination + 40 for a win</code> (capped at 300), the daily bonus is +250, each level-up pays <code>150 × new level</code>, and achievements pay 100–350. Bot matches pay the same credits as online ones.</p>
+    </details>
+    <details><summary>Do I need an account?</summary><p>You can play as a guest, saved locally. Create an account with a username and password if you want progress that survives reinstall or a second machine.</p></details>
+    <details><summary>Why does Windows warn me?</summary><p>The executable is not signed with a paid certificate. “More info → Run anyway” is expected once. You can verify the download with the sha256 in the table above.</p></details>
+    <details><summary>Where does it store my data?</summary><p><code>%LOCALAPPDATA%\FRAGLINE\data</code> on Windows, <code>~/.local/share/fragline</code> on Linux. Delete that folder for a clean start.</p></details>
+    <details><summary>Can I play with friends?</summary><p>Yes — host a private match or make a party, and share the code. One player runs the server; everyone else points their client at it.</p></details>
+    <details><summary>Is this the same game as the web build?</summary><p>Yes. The desktop build is the same client and server packaged into one file with Node embedded, so it runs without a browser or a dev server.</p></details>
+  </section>
+
+</main>
+
+<footer class="footer">
+  <div>
+    <span class="brand-mark">FRAG<span>LINE</span></span>
+    <span class="muted" id="footer-version">1.2.5</span>
+  </div>
+  <p class="muted">Built from this repository. Renders on this page come from the engine's own offline preview pass.</p>
+</footer>
+
+<script src="site.js"></script>
+</body>
+</html>
