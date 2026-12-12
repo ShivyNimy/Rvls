@@ -9,7 +9,7 @@ audio; no third-party game assets, no copied code.
 npm install
 npm start            # http://localhost:3000  (server + client)
 npm run package      # build every artifact this machine can produce -> dist/
-npm test             # 14 automated suites, 448 checks
+npm test             # 15 automated suites, 595 checks
 ```
 
 Requires Node 20+. The server hosts the client and the WebSocket match service
@@ -77,7 +77,7 @@ authority table, message flow and extension guides.
 Every feature is tracked in [`docs/FEATURE_STATUS.md`](docs/FEATURE_STATUS.md)
 with one of NOT STARTED / IN DEVELOPMENT / IMPLEMENTED / TESTING / VERIFIED.
 
-Automated coverage is real: **14 suites / 448 checks** cover collision,
+Automated coverage is real: **15 suites / 595 checks** cover collision,
 raycasts, the animation state machine, map validation, DOM/UI wiring in jsdom,
 platform detection, graphics presets and dynamic resolution, merged input,
 touch layout persistence, auth, matchmaking, map voting, private matches,

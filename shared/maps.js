@@ -17,6 +17,20 @@ const FOUNDRY = {
   sun: { color: 0xffe0b3, intensity: 1.6, pos: [40, 60, 20] },
   ambient: 0x445566, ambientIntensity: 0.55,
   ground: 0x3a3f46, groundDetail: 0x2e333a,
+  bounds: 70, // playable half-extent  // --- art direction (phase 22 renderer) ---
+  skyTop: 0x14203a, skyHorizon: 0x35526f, skyGround: 0x1e232a, skyIntensity: 1.0,
+  hemiSky: 0x4d6b8c, hemiGround: 0x1e2228, ambientLift: 0.14,
+  groundMaterial: 'asphalt', groundTile: 5, dustColor: 0xffd9a8,
+  shadowExtent: 34, aoRadius: 1.9,
+  lights: [
+    // furnace core: the room's key warm light, flickering like real fire
+    { pos: [0, 3.4, 0], color: 0xff7a2e, intensity: 26, distance: 34, flicker: 0.18, fixtureSize: [3.2, 0.2, 3.2] },
+    // work lamps over the container lanes
+    { pos: [-38, 5.2, -26], color: 0xffe0b0, intensity: 14, distance: 26 },
+    { pos: [38, 5.2, 26], color: 0xffe0b0, intensity: 14, distance: 26 },
+    // cool spill from the warehouse gensets
+    { pos: [-52, 4.4, 8], color: 0x6fa8ff, intensity: 9, distance: 22 },
+  ],
   bounds: 70, // playable half-extent
   boxes: [
     // perimeter walls
@@ -74,7 +88,17 @@ const DUSK = {
   sun: { color: 0xff9a5c, intensity: 1.7, pos: [-50, 35, -30] },
   ambient: 0x664455, ambientIntensity: 0.5,
   ground: 0x8a6a4a, groundDetail: 0x75573c,
-  bounds: 70,
+  bounds: 70,  // --- art direction (phase 22 renderer) ---
+  skyTop: 0x2b2340, skyHorizon: 0xd98342, skyGround: 0x3a2a24, skyIntensity: 1.0,
+  hemiSky: 0xff9e63, hemiGround: 0x3b2a22, ambientLift: 0.12,
+  groundMaterial: 'sand', groundTile: 9, dustColor: 0xffc48a,
+  shadowExtent: 36, aoRadius: 1.7, fogScale: 1.05,
+  lights: [
+    { pos: [0, 4.2, -24], color: 0xffb066, intensity: 12, distance: 22, flicker: 0.1 },
+    { pos: [0, 4.2, 24], color: 0xffb066, intensity: 12, distance: 22, flicker: 0.1 },
+    { pos: [-56, 10.6, -56], color: 0xffd9a0, intensity: 16, distance: 30 },
+    { pos: [56, 10.6, 56], color: 0xffd9a0, intensity: 16, distance: 30 },
+  ],
   boxes: [
     box(0, 0, -70, 144, 6, 2, 0x9a7a56), box(0, 0, 70, 144, 6, 2, 0x9a7a56),
     box(-70, 0, 0, 2, 6, 144, 0x9a7a56), box(70, 0, 0, 2, 6, 144, 0x9a7a56),
@@ -134,7 +158,20 @@ const SPIRE = {
   sun: { color: 0xcfe2ff, intensity: 1.5, pos: [-30, 70, 40] },
   ambient: 0x39465c, ambientIntensity: 0.6,
   ground: 0x2b3038, groundDetail: 0x242830,
-  bounds: 68,
+  bounds: 68,  // --- art direction (phase 22 renderer) ---
+  skyTop: 0x0f1a30, skyHorizon: 0x27405e, skyGround: 0x151a22, skyIntensity: 0.95,
+  hemiSky: 0x3a5478, hemiGround: 0x191d24, ambientLift: 0.12,
+  groundMaterial: 'tile', groundTile: 4.5, dustColor: 0xa9d8ff,
+  shadowExtent: 32, aoRadius: 1.6,
+  lights: [
+    // neon lane marking: magenta west, cyan east
+    { pos: [-30, 6.6, -30], color: 0xff3d7f, intensity: 18, distance: 28, fixtureSize: [10, 0.16, 0.16] },
+    { pos: [30, 6.6, 30], color: 0x35d7ff, intensity: 18, distance: 28, fixtureSize: [10, 0.16, 0.16] },
+    { pos: [-30, 6.6, 30], color: 0x35d7ff, intensity: 14, distance: 26, fixtureSize: [10, 0.16, 0.16] },
+    { pos: [30, 6.6, -30], color: 0xff3d7f, intensity: 14, distance: 26, fixtureSize: [10, 0.16, 0.16] },
+    // spire summit beacon
+    { pos: [0, 13.6, 0], color: 0x9fe8ff, intensity: 20, distance: 34, fixtureSize: [2.6, 0.2, 2.6] },
+  ],
   boxes: [
     // perimeter
     box(0, 0, -68, 140, 8, 2, 0x424954), box(0, 0, 68, 140, 8, 2, 0x424954),

@@ -79,6 +79,13 @@ const MODES = {
   'tdm': { name: 'Team Deathmatch', size: 5, teams: 2, scoreTarget: 40, time: 480, ffa: false },
   'practice': { name: 'Practice', size: 3, teams: 2, scoreTarget: 9999, time: 600, ffa: false },
 };
+// Bot skill drives aim error, reaction time and how hard they push. A match
+// started through `playBots` picks one of these instead of the random default.
+const BOT_DIFFICULTY = {
+  recruit: { label: 'Recruit', skill: 0.34, reaction: 320, aggression: 0.55 },
+  veteran: { label: 'Veteran', skill: 0.62, reaction: 190, aggression: 0.8 },
+  elite: { label: 'Elite', skill: 0.88, reaction: 110, aggression: 1 },
+};
 const BOT_NAMES = ['Vex', 'Rook', 'Nova', 'Juno', 'Kade', 'Mira', 'Onyx', 'Pax', 'Sable', 'Talon', 'Wren', 'Zeph', 'Ivy', 'Dusk', 'Rune', 'Echo'];
 const BOT_WEAPONS = ['vk7', 'wasp9', 'mule12', 'longbow', 'hornet'];
 
@@ -102,6 +109,8 @@ class Room {
     this.mode = mode;
     this.cfg = MODES[mode];
     this.map = getMap(mapId);
+    this.difficulty = null;   // set for bot matches started from the Bots panel
+    this.unranked = false;    // true when the match is you vs bots (no stats)
     this.players = new Map(); // id -> player state
     this.score = { A: 0, B: 0 };
     this.timeLeft = this.cfg.time;
@@ -133,7 +142,14 @@ class Room {
       kills: 0, deaths: 0, skin: loadout.skin || 0,
       headshots: 0, shotsFired: 0, shotsHit: 0, streak: 0, bestStreak: 0,
       avatar: user?.avatar || { color: 0x3a6ea5, accent: 0xd8d8d8 },
-      bot: isBot ? { wp: null, thinkAt: 0, burst: 0, burstPause: 0, strafe: 1, skill: 0.45 + Math.random() * 0.4, jumpAt: 0 } : null,
+      bot: isBot ? {
+        wp: null, thinkAt: 0, burst: 0, burstPause: 0, strafe: 1, jumpAt: 0,
+        skill: this.difficulty
+          ? BOT_DIFFICULTY[this.difficulty].skill * (0.92 + Math.random() * 0.16)
+          : 0.45 + Math.random() * 0.4,
+        reaction: this.difficulty ? BOT_DIFFICULTY[this.difficulty].reaction : 240,
+        aggression: this.difficulty ? BOT_DIFFICULTY[this.difficulty].aggression : 0.7,
+      } : null,
       lastInputAt: Date.now(),
     };
     this.players.set(id, p);
@@ -266,7 +282,7 @@ function checkMatchEnd(room) {
 
 function endMatch(room, winner) {
   room.state = 'ended';
-  const practice = room.mode === 'practice';
+  const practice = room.mode === 'practice' || room.unranked;
   const results = [];
   for (const p of room.players.values()) {
     const won = room.cfg.ffa ? p.id === winner : p.team === winner;
@@ -289,7 +305,10 @@ function endMatch(room, winner) {
       won, xp, credits, isBot: p.isBot, unlocked, completed, leveled,
     });
   }
-  broadcast(room, { t: 'matchEnd', winner, score: room.score, results, mode: room.mode, map: room.map.id, practice });
+  broadcast(room, {
+    t: 'matchEnd', winner, score: room.score, results, mode: room.mode, map: room.map.id,
+    practice, unranked: !!room.unranked, difficulty: room.difficulty,
+  });
   // push fresh profiles (level/credits/achievements may have changed)
   for (const p of room.players.values()) {
     if (!p.ws || !p.userId) continue;
@@ -305,7 +324,8 @@ function botThink(room, bot) {
   const b = bot.bot;
   const now = Date.now();
   if (now < b.thinkAt) return;
-  b.thinkAt = now + 120 + Math.random() * 120;
+  const reaction = b.reaction ?? 240;
+  b.thinkAt = now + reaction * (0.6 + Math.random() * 0.8);
   const enemies = room.enemiesOf(bot);
   // find visible enemy
   let visible = null, visDist = 1e9;
@@ -321,13 +341,15 @@ function botThink(room, bot) {
     b.target = visible;
     // face enemy with skill-based error (tighter as skill rises)
     const dx = visible.pos.x - bot.pos.x, dz = visible.pos.z - bot.pos.z;
-    const aimErr = Math.max(0.02, 0.38 - b.skill * 0.32);
+    // Aim error is angular, so at close range it has to shrink or two bots can
+    // stand 2 m apart and never land a shot.
+    const aimErr = Math.max(0.008, 0.115 - b.skill * 0.10);
     bot.yaw = Math.atan2(-dx, -dz) + (Math.random() - 0.5) * aimErr;
     bot.pitch = clamp(Math.atan2((visible.pos.y + 1.2) - eye.y, Math.hypot(dx, dz)), -0.4, 0.4);
     // strafe
     if (Math.random() < 0.3) b.strafe = Math.random() < 0.5 ? -1 : 1;
     // fire bursts
-    if (b.burst <= 0) b.burst = 3 + Math.floor(Math.random() * 5);
+    if (b.burst <= 0) b.burst = 4 + Math.floor(Math.random() * 6);
     if (b.burstPause <= 0 && visDist < 70) {
       const slot = bot.slots[bot.slot];
       const weapon = getWeapon(slot.weapon);
@@ -335,12 +357,13 @@ function botThink(room, bot) {
       else {
         const dir = { x: -Math.sin(bot.yaw) * Math.cos(bot.pitch), y: Math.sin(bot.pitch), z: -Math.cos(bot.yaw) * Math.cos(bot.pitch) };
         handleShoot(room, bot, { origin: eye, dir, ads: true });
-        b.burst--; if (b.burst <= 0) b.burstPause = 400 + Math.random() * 900;
+        b.burst--; if (b.burst <= 0) b.burstPause = 260 + Math.random() * 620;
       }
     }
     if (b.burstPause > 0) b.burstPause -= 120;
     // keep some distance
-    b.moveTarget = visDist > 22 ? { x: visible.pos.x, y: visible.pos.y, z: visible.pos.z } : null;
+    const pushRange = 10 + 18 * (b.aggression ?? 0.7);
+    b.moveTarget = visDist > pushRange ? { x: visible.pos.x, y: visible.pos.y, z: visible.pos.z } : null;
     if (visDist < 8) b.moveTarget = { x: bot.pos.x - dx, y: bot.pos.y, z: bot.pos.z - dz };
   } else {
     b.target = null;
@@ -351,13 +374,44 @@ function botThink(room, bot) {
       const d = Math.hypot(e.pos.x - bot.pos.x, e.pos.z - bot.pos.z);
       if (d < huntDist) { hunt = e; huntDist = d; }
     }
-    if (!b.wp || Math.hypot(b.wp.x - bot.pos.x, b.wp.z - bot.pos.z) < 3) {
-      const wps = room.map.waypoints;
-      const w = wps[Math.floor(Math.random() * wps.length)];
-      b.wp = { x: w[0], y: w[1], z: w[2] };
+    if (hunt) {
+      // Route through the waypoint that actually sits between us and the
+      // enemy: walking straight at a wall is why bot fights used to start so
+      // late on the big maps.
+      const d = Math.hypot(hunt.pos.x - bot.pos.x, hunt.pos.z - bot.pos.z);
+      if (d < 14) {
+        b.moveTarget = { x: hunt.pos.x, y: hunt.pos.y, z: hunt.pos.z };
+      } else {
+        let best = null, bestScore = Infinity;
+        for (const w of room.map.waypoints) {
+          const toBot = Math.hypot(w[0] - bot.pos.x, w[2] - bot.pos.z);
+          const toEnemy = Math.hypot(hunt.pos.x - w[0], hunt.pos.z - w[2]);
+          let score = toBot + toEnemy * 0.9;
+          // Prefer a waypoint that can actually see the enemy. Without this,
+          // two bots converge on opposite faces of the same container, stand a
+          // metre apart and never exchange a shot.
+          const wy = (w[1] ?? 0) + PLAYER.eye;
+          const ex = hunt.pos.x - w[0], ey = (hunt.pos.y + 1.2) - wy, ez = hunt.pos.z - w[2];
+          const ed = Math.hypot(ex, ey, ez) || 1;
+          if (raycastWorld({ x: w[0], y: wy, z: w[2] }, { x: ex / ed, y: ey / ed, z: ez / ed }, room.map.boxes, ed)) {
+            score *= 1.8;      // line of sight blocked from there
+          }
+          if (score < bestScore) { bestScore = score; best = w; }
+        }
+        b.wp = best ? { x: best[0], y: best[1], z: best[2] } : null;
+        b.moveTarget = b.wp || { x: hunt.pos.x, y: hunt.pos.y, z: hunt.pos.z };
+      }
+      b.rushing = d > 14;
+    } else {
+      // nobody alive to hunt: patrol the waypoints
+      if (!b.wp || Math.hypot(b.wp.x - bot.pos.x, b.wp.z - bot.pos.z) < 3) {
+        const wps = room.map.waypoints;
+        const w = wps[Math.floor(Math.random() * wps.length)];
+        b.wp = { x: w[0], y: w[1], z: w[2] };
+      }
+      b.moveTarget = b.wp;
+      b.rushing = false;
     }
-    if (hunt && Math.random() < 0.8) b.moveTarget = { x: hunt.pos.x, y: hunt.pos.y, z: hunt.pos.z };
-    else b.moveTarget = b.wp;
   }
 }
 
@@ -367,7 +421,7 @@ function botMove(room, bot, dt) {
   const dx = b.moveTarget.x - bot.pos.x, dz = b.moveTarget.z - bot.pos.z;
   const d = Math.hypot(dx, dz);
   if (d < 0.5) { bot.vel.x = 0; bot.vel.z = 0; return; }
-  const speed = PLAYER.walkSpeed * 0.92;
+  const speed = PLAYER.walkSpeed * (b.rushing ? 1.18 : 0.95);
   let mx = (dx / d) * speed, mz = (dz / d) * speed;
   if (b.target) { // strafe perpendicular
     mx += (-dz / d) * b.strafe * speed * 0.5;
@@ -375,8 +429,20 @@ function botMove(room, bot, dt) {
   }
   bot.vel.x = mx; bot.vel.z = mz;
   bot.yaw = Math.atan2(-mx, -mz);
+  const beforeX = bot.pos.x, beforeZ = bot.pos.z;
   bot.pos.x += mx * dt; bot.pos.z += mz * dt;
   collide(bot.pos, room.map.boxes);
+  // walking into a wall: shuffle sideways instead of grinding into it forever
+  const moved = Math.hypot(bot.pos.x - beforeX, bot.pos.z - beforeZ);
+  const wanted = Math.hypot(mx, mz) * dt;
+  if (wanted > 0.02 && moved < wanted * 0.35) {
+    b.strafe = -(b.strafe || 1);
+    if (b.moveTarget) {
+      const px = -(b.moveTarget.z - bot.pos.z), pz = b.moveTarget.x - bot.pos.x;
+      const pl = Math.hypot(px, pz) || 1;
+      b.moveTarget = { x: bot.pos.x + px / pl * 6 + (b.strafe * 2), y: bot.pos.y, z: bot.pos.z + pz / pl * 6 };
+    }
+  }
   // jump if stuck
   if (Math.random() < 0.01 && bot.pos.y === 0) bot.vel.y = PLAYER.jumpVel;
   if (bot.vel.y !== 0 || bot.pos.y > 0) {
@@ -396,11 +462,15 @@ function startReload(room, p) {
 }
 
 // ---------------- matchmaking ----------------
-function enqueue(session, mode) {
+function enqueue(session, mode, mapPick = null) {
   if (!queues.has(mode)) queues.set(mode, []);
   const q = queues.get(mode);
   if (!q.includes(session)) q.push(session);
   session.queuedMode = mode;
+  // Optional map choice: when every human in the queue picked the same map we
+  // start it directly (no vote). Anything else falls back to the vote, with
+  // the picked maps offered first.
+  session.mapPick = mapPick && MAP_LIST.some(m => m.id === mapPick) ? mapPick : null;
   send(session.ws, { t: 'queueStatus', mode, position: q.length });
   tryStartMatch(mode);
 }
@@ -426,7 +496,16 @@ function tryStartMatch(mode) {
   // take up to total humans
   const taken = humans.slice(0, total);
   for (const s of taken) { q.splice(q.indexOf(s), 1); s.queuedMode = null; }
-  beginMatch(mode, taken);
+  // An explicit map choice wins outright when everyone agrees (the common case
+  // is a solo player against bots). Mixed picks go to a vote instead.
+  const picks = taken.map(s => s.mapPick).filter(Boolean);
+  const agreed = picks.length === taken.length && picks.every(p => p === picks[0]) ? picks[0] : null;
+  if (agreed) {
+    for (const s of taken) s.mapPick = null;
+    startMatch(mode, taken, agreed);
+    return;
+  }
+  beginMatch(mode, taken, picks);
 }
 
 
@@ -436,9 +515,13 @@ const pendingVotes = new Map(); // roomKey -> vote
 let voteSeq = 0;
 const voteWindowMs = () => runtime.voteMs;
 
-function beginMatch(mode, humans) {
+function beginMatch(mode, humans, picks = []) {
   if (humans.length === 0) return;
-  const options = [...MAP_LIST].sort(() => Math.random() - 0.5).slice(0, Math.min(3, MAP_LIST.length));
+  // Everyone's own choice is always on the ballot; the rest of the slots are
+  // filled at random so the vote still has alternatives.
+  const wanted = [...new Set(picks)].map(id => MAP_LIST.find(m => m.id === id)).filter(Boolean);
+  const rest = [...MAP_LIST].filter(m => !wanted.includes(m)).sort(() => Math.random() - 0.5);
+  const options = [...wanted, ...rest].slice(0, Math.min(3, MAP_LIST.length));
   const vote = {
     id: 'v' + (++voteSeq), mode, humans, options,
     votes: new Map(), // session -> mapId
@@ -483,16 +566,22 @@ function resolveVote(vote) {
   if (lead > 0) pool = [...counts.entries()].filter(([, c]) => c === lead).map(([mid]) => mid);
   const chosen = pool[Math.floor(Math.random() * pool.length)];
   const humans = vote.humans.filter(s => s.ws.readyState === 1 && !s.room);
-  for (const s of humans) { s.voteId = null; if (s.queuedMode) s.queuedMode = null; }
+  for (const s of humans) { s.voteId = null; s.mapPick = null; if (s.queuedMode) s.queuedMode = null; }
   if (humans.length === 0) return;
   startMatch(vote.mode, humans, chosen);
 }
 
-function startMatch(mode, humans, forcedMap) {
+const BOT_MATCH_MODES = ['1v1', '2v2', '3v3', '4v4', 'tdm'];
+
+function startMatch(mode, humans, forcedMap, opts = {}) {
   const cfg = MODES[mode];
   const mapId = forcedMap || MAP_LIST[Math.floor(Math.random() * MAP_LIST.length)].id;
   const room = new Room(mode, mapId);
   rooms.set(room.id, room);
+  if (opts.difficulty && BOT_DIFFICULTY[opts.difficulty]) room.difficulty = opts.difficulty;
+  // A match played against bots never counts for stats: farming bots must not
+  // move anybody up the leaderboard.
+  room.unranked = !!opts.unranked;
   const total = cfg.ffa ? cfg.size : cfg.size * 2;
   // assign teams (party members stay together)
   const assigned = new Map();
@@ -512,7 +601,10 @@ function startMatch(mode, humans, forcedMap) {
     if (!cfg.ffa) teamCounts[team]++;
     const p = room.addPlayer(s, team);
     s.room = room; s.playerId = p.id;
-    send(s.ws, { t: 'matchStart', matchId: room.id, mode, map: mapId, team, spawn: p.pos, yourId: p.id, players: [] });
+    send(s.ws, {
+      t: 'matchStart', matchId: room.id, mode, map: mapId, team, spawn: p.pos, yourId: p.id, players: [],
+      difficulty: room.difficulty, unranked: room.unranked,
+    });
   }
   // fill with bots
   const need = total - humans.length;
@@ -593,6 +685,40 @@ const tickTimer = setInterval(() => {
 tickTimer.unref?.();
 
 // ---------------- websocket handling ----------------
+// Live sessions by username, so friends can be invited and watched.
+function findSession(username) {
+  const needle = String(username || '').toLowerCase();
+  for (const s of clients.values()) {
+    if (s.user && !s.room && s.user.username.toLowerCase() === needle) return s;
+  }
+  // a player already in a match is still reachable for invites
+  for (const s of clients.values()) {
+    if (s.user && s.user.username.toLowerCase() === needle) return s;
+  }
+  return null;
+}
+
+// What a friend looks like to someone browsing their list.
+function friendView(session, name) {
+  const live = findSession(name);
+  const view = { name, online: !!live, status: 'offline', privateCode: null, partyCode: null, mode: null };
+  if (!live) return view;
+  view.partyCode = live.party || null;
+  if (live.room && live.room.private) {
+    view.privateCode = live.room.privateCode;
+    view.mode = live.room.mode;
+    view.status = 'in a private match';
+  } else if (live.room) {
+    view.status = `in a ${live.room.mode} match`;
+  } else if (live.queuedMode) {
+    view.status = 'in queue';
+  } else {
+    view.status = 'in the menu';
+  }
+  view.canJoin = !!view.privateCode;
+  return view;
+}
+
 const wss = new WebSocketServer({ server: http });
 let sessSeq = 0;
 
@@ -612,6 +738,12 @@ wss.on('connection', (ws) => {
       session.user = r.user;
       return send(ws, { t: 'authOk', profile: DB.publicProfile(r.user), challenges: PROG.challengeSummary(r.user), achievements: PROG.achievementSummary(r.user), dev: DEV_USERS.has(r.user.username.toLowerCase()) });
     }
+    if (t === 'register') {
+      const r = DB.registerUser(msg.username, msg.password);
+      if (r.error) return send(ws, { t: 'error', msg: r.error });
+      session.user = r.user;
+      return send(ws, { t: 'authOk', created: true, profile: DB.publicProfile(r.user), challenges: PROG.challengeSummary(r.user), achievements: PROG.achievementSummary(r.user), dev: DEV_USERS.has(r.user.username.toLowerCase()) });
+    }
     if (t === 'guest') {
       const r = DB.guestLogin(msg.username);
       if (r.error) return send(ws, { t: 'error', msg: r.error });
@@ -627,10 +759,20 @@ wss.on('connection', (ws) => {
         // party: queue whole party
         if (session.party) {
           const party = parties.get(session.party);
-          if (party) for (const m of party.members) if (m.ws.readyState === 1 && !m.room) { m.queuedAt = Date.now(); enqueue(m, msg.mode); }
+          if (party) for (const m of party.members) if (m.ws.readyState === 1 && !m.room) { m.queuedAt = Date.now(); enqueue(m, msg.mode, msg.map); }
           break;
         }
-        enqueue(session, msg.mode);
+        enqueue(session, msg.mode, msg.map);
+        break;
+      }
+      // Instant unranked match against bots, filling both teams. This is the
+      // "2v2/3v3 with bots" path: no queue, no map vote, no waiting.
+      case 'playBots': {
+        if (session.room) return send(ws, { t: 'error', msg: 'Leave your current match first' });
+        const mode = BOT_MATCH_MODES.includes(msg.mode) ? msg.mode : '2v2';
+        const difficulty = BOT_DIFFICULTY[msg.difficulty] ? msg.difficulty : 'veteran';
+        const map = MAP_LIST.some(m => m.id === msg.map) ? msg.map : MAP_LIST[Math.floor(Math.random() * MAP_LIST.length)].id;
+        startMatch(mode, [session], map, { difficulty, unranked: true });
         break;
       }
       case 'createPrivate': {
@@ -697,6 +839,9 @@ wss.on('connection', (ws) => {
         if (party.members.size >= 4) return send(ws, { t: 'error', msg: 'Party is full' });
         party.members.add(session); session.party = msg.code.toUpperCase();
         for (const m of party.members) send(m.ws, { t: 'party', code: session.party, members: [...party.members].map(x => x.user.username) });
+        for (const m of party.members) {
+          if (m !== session) send(m.ws, { t: 'toast', msg: `${session.user.username} joined the party` });
+        }
         break;
       }
       case 'partyLeave': {
@@ -791,6 +936,44 @@ wss.on('connection', (ws) => {
         break;
       }
       case 'getLeaderboard': send(ws, { t: 'leaderboard', entries: DB.leaderboard() }); break;
+      case 'friendsStatus': {
+        const friends = (session.user.friends || []).map(f => friendView(session, f));
+        send(ws, { t: 'friendsStatus', friends });
+        break;
+      }
+      case 'invite': {
+        // Invite a friend to the private match (or party) you are in.
+        if (Date.now() - (session.lastInviteAt || 0) < 1500) {
+          return send(ws, { t: 'error', msg: 'Slow down a moment' });
+        }
+        const target = findSession(msg.to);
+        if (!target || target === session) return send(ws, { t: 'error', msg: 'That friend is not online' });
+        if (!(session.user.friends || []).some(f => f.toLowerCase() === String(msg.to).toLowerCase())) {
+          return send(ws, { t: 'error', msg: 'Add them as a friend first' });
+        }
+        let kind = msg.kind === 'party' ? 'party' : 'match';
+        let code = null;
+        if (kind === 'party') {
+          code = session.party;
+          if (!code) kind = 'match';
+        }
+        if (kind === 'match') {
+          code = session.room && session.room.private ? session.room.privateCode : null;
+          if (!code) {
+            // no private match yet: invite them to the party instead
+            if (session.party) { kind = 'party'; code = session.party; }
+          }
+        }
+        if (!code) return send(ws, { t: 'error', msg: 'Host a private match first, then invite' });
+        session.lastInviteAt = Date.now();
+        send(target.ws, {
+          t: 'invited', from: session.user.username, kind, code,
+          mode: kind === 'match' ? session.room?.mode : null,
+          map: kind === 'match' ? session.room?.map?.id : null,
+        });
+        send(ws, { t: 'inviteSent', to: target.user.username, kind });
+        break;
+      }
       case 'addFriend': {
         const target = DB.findUser(msg.username || '');
         if (!target) return send(ws, { t: 'error', msg: 'Player not found' });

@@ -1,11 +1,12 @@
 // ============================================================
 // FRAGLINE — service worker
-// Cache-first for the app shell so an installed copy starts instantly
-// and works offline up to the login screen. Network traffic (WebSocket,
-// /api/) is never cached. Bump CACHE_VERSION to invalidate.
+// Network-first for app code so a new build is picked up on the next
+// load (a stale cache previously hid a whole renderer update), with the
+// cache used only as an offline fallback. WebSocket and /api/ traffic is
+// never cached. Bump CACHE_VERSION to drop older caches on activate.
 // ============================================================
 
-const CACHE_VERSION = 'fragline-v1.1.0';
+const CACHE_VERSION = 'fragline-v1.2.5';
 const SHELL = [
   '/',
   '/index.html',
@@ -53,20 +54,31 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // static assets: cache first, refresh in the background
+  // app code: network first, cache as the offline fallback. Icons and the
+  // manifest are content-hashed by name and can stay cache-first.
+  const isImmutable = url.pathname.startsWith('/icons/') || url.pathname.endsWith('.webmanifest');
+  if (isImmutable) {
+    event.respondWith(
+      caches.match(req).then((cached) => cached || fetch(req).then((res) => {
+        if (res && res.status === 200) {
+          const copy = res.clone();
+          caches.open(CACHE_VERSION).then((c) => c.put(req, copy)).catch(() => {});
+        }
+        return res;
+      })),
+    );
+    return;
+  }
   event.respondWith(
-    caches.match(req).then((cached) => {
-      const network = fetch(req)
-        .then((res) => {
-          if (res && res.status === 200) {
-            const copy = res.clone();
-            caches.open(CACHE_VERSION).then((c) => c.put(req, copy)).catch(() => {});
-          }
-          return res;
-        })
-        .catch(() => cached);
-      return cached || network;
-    }),
+    fetch(req, { cache: 'no-cache' })
+      .then((res) => {
+        if (res && res.status === 200 && res.type === 'basic') {
+          const copy = res.clone();
+          caches.open(CACHE_VERSION).then((c) => c.put(req, copy)).catch(() => {});
+        }
+        return res;
+      })
+      .catch(() => caches.match(req).then((cached) => cached || Response.error())),
   );
 });
 

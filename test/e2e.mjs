@@ -1,7 +1,7 @@
 // FRAGLINE end-to-end smoke test: auth -> queue -> match -> combat -> rewards
 import WebSocket from 'ws';
 
-const URL = 'ws://localhost:3000';
+const URL = process.env.FRAGLINE_WS || 'ws://localhost:3000';
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let failures = 0;
 function check(name, cond) {

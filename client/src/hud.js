@@ -55,10 +55,13 @@ export class HUD {
     this.el.hpFill.style.background = hp > 50 ? 'var(--good)' : hp > 25 ? '#ffa502' : 'var(--danger)';
   }
   setState(state) { this.el.state.textContent = state; }
-  setWeapon(name, mag, reserve, slots, activeSlot) {
+  setWeapon(name, mag, reserve, slots, activeSlot, maxMag = 0) {
     this.el.weapon.textContent = name;
     this.el.ammoMag.textContent = mag === Infinity ? '∞' : mag;
     this.el.ammoReserve.textContent = reserve === Infinity ? '' : reserve;
+    // low-ammo state drives the pulsing colour in style.css
+    const low = mag !== Infinity && maxMag > 0 && mag <= Math.max(1, Math.ceil(maxMag * 0.25));
+    this.el.ammoMag.classList.toggle('low', low);
     this.el.slots.innerHTML = slots.map(s =>
       `<span class="slot-chip ${s.slot === activeSlot ? 'active' : ''}">${s.label}: ${s.name}</span>`).join('');
   }

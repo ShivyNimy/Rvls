@@ -10,36 +10,54 @@ export const PRESETS = {
     label: 'Very Low', pixelRatio: 0.6, shadows: false, shadowMapSize: 512,
     particles: 0.35, anisotropy: 1, fogFar: 0.65, material: 'basic',
     targetFps: 60, dynamicScale: true, antialias: false,
+    // phase 22 render features (all of these are read by the renderer)
+    textures: 0.25, textureSize: 64, accentLights: 0, ibl: false, bloom: false,
+    normalMaps: false, ao: false,
   },
   low: {
     label: 'Low', pixelRatio: 0.75, shadows: true, shadowMapSize: 512,
     particles: 0.55, anisotropy: 1, fogFar: 0.75, material: 'lambert',
     targetFps: 60, dynamicScale: true, antialias: false,
+    textures: 0.4, textureSize: 256, accentLights: 2, ibl: false, bloom: false,
+    normalMaps: true, ao: true,
   },
   medium: {
     label: 'Medium', pixelRatio: 1, shadows: true, shadowMapSize: 1024,
     particles: 0.8, anisotropy: 2, fogFar: 0.85, material: 'standard',
     targetFps: 90, dynamicScale: true, antialias: true,
+    textures: 0.7, textureSize: 256, accentLights: 4, ibl: true, bloom: false,
+    normalMaps: true, ao: true,
   },
   high: {
     label: 'High', pixelRatio: 1.5, shadows: true, shadowMapSize: 2048,
     particles: 1, anisotropy: 4, fogFar: 1, material: 'standard',
     targetFps: 120, dynamicScale: false, antialias: true,
+    textures: 1, textureSize: 256, accentLights: 4, ibl: true, bloom: true,
+    bloomStrength: 0.42, normalMaps: true, ao: true,
   },
   ultra: {
     label: 'Ultra', pixelRatio: 2, shadows: true, shadowMapSize: 2048,
     particles: 1.4, anisotropy: 8, fogFar: 1.25, material: 'standard',
     targetFps: 144, dynamicScale: false, antialias: true,
+    textures: 1, textureSize: 512, accentLights: 5, ibl: true, bloom: true,
+    bloomStrength: 0.55, normalMaps: true, ao: true,
+    // 1.2.5: soft PCF shadows, a little more exposure headroom and a slightly
+    // wider contact shadow blur for the top tier
+    softShadows: true, shadowRadius: 3.6, exposure: 1.08, vignette: 0.22,
   },
 };
 
 export const PRESET_ORDER = ['verylow', 'low', 'medium', 'high', 'ultra'];
 
-// Hardware tier → recommended preset
+// Hardware tier → recommended preset.
+// 1.2.5: a capable desktop now starts on Ultra instead of High — the whole
+// point of the top tier is that it is the default when the machine can take
+// it. Anything weaker falls back one step at a time, and players can still
+// pin a preset (settings.quality) or flip battery mode.
 export function recommendPreset(tier, formFactor = 'desktop') {
   const mobile = formFactor === 'phone' || formFactor === 'tablet';
   if (mobile) return tier === 'high' ? 'medium' : tier === 'mid' ? 'low' : 'verylow';
-  return tier === 'high' ? 'high' : tier === 'mid' ? 'medium' : 'low';
+  return tier === 'high' ? 'ultra' : tier === 'mid' ? 'high' : 'medium';
 }
 
 export function resolvePreset(settings, caps) {

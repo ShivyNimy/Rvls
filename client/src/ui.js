@@ -5,18 +5,23 @@
 // Every control is wired to real functionality.
 // ============================================================
 import * as THREE from 'three';
+import { buildEnvironment } from './materials.js';
 import { WEAPON_LIST, getWeapon, SLOT_PRIMARY, SLOT_SECONDARY, SLOT_MELEE } from '../../shared/weapons.js';
 import { buildWeaponModel } from './viewmodel.js';
-import { CharacterRig } from './world.js';
+import { MAP_LIST } from '../../shared/maps.js';
 
 export const DEFAULT_SETTINGS = {
   sens: 1, adsSens: 1, fov: 90, invertY: false,
   chSize: 6, chGap: 4, chColor: '#ffffff',
   volMaster: 0.8, volSfx: 0.9, volMusic: 0.4, volUi: 0.7,
   shadows: true, particles: true, uiscale: 1,
+  // phase 22 render features (each one is wired into the renderer)
+  ambientOcclusion: true, ibl: true, bloom: true, exposure: 1.8,
   // 'auto' lets graphics.js pick a preset from detected hardware
   quality: 'auto', renderScale: 1, fpsCap: 0, showFps: false, dynamicRes: true,
   hudScale: 1, enemyColor: '#ff6b6b', killfeed: true, vignette: true, bob: true,
+  // 'any' = vote for the map; otherwise the map the player wants to play
+  mapPreference: 'any',
   // cross-platform input
   scheme: 'auto', touchControls: 'auto', touchSens: 1, padSens: 2.6, padDeadzone: 0.18,
   padMap: {}, lastScheme: null,
@@ -56,6 +61,7 @@ export class UI {
   }
 
   $(id) { return document.getElementById(id); }
+  $$(sel) { return [...document.querySelectorAll(sel)]; }
   toast(msg) {
     const t = document.createElement('div');
     t.className = 'toast'; t.textContent = msg;
@@ -66,16 +72,15 @@ export class UI {
   init() {
     // ---- login ----
     const tabs = { login: 'tab-login', register: 'tab-register', guest: 'tab-guest' };
+    this.loginTabs = tabs;
     for (const [mode, id] of Object.entries(tabs)) {
       this.$(id).onclick = () => {
-        this.loginMode = mode;
-        for (const el of Object.values(tabs)) this.$(el).classList.remove('active');
-        this.$(id).classList.add('active');
-        this.$('login-pass').style.display = mode === 'guest' ? 'none' : 'block';
+        this.setLoginMode(mode);
         this.audio.uiClick();
       };
     }
     this.$('login-btn').onclick = () => this.doLogin();
+    this.setLoginMode('login');
     this.$('login-pass').addEventListener('keydown', e => { if (e.key === 'Enter') this.doLogin(); });
     this.$('login-user').addEventListener('keydown', e => { if (e.key === 'Enter') this.doLogin(); });
 
@@ -87,13 +92,38 @@ export class UI {
 
     // ---- play ----
     this.buildModes();
+    this.buildMapPicker();
+    const privMap = this.$('private-map');
+    privMap.innerHTML = MAP_LIST.map(m => `<option value="${m.id}">${m.name}</option>`).join('');
+    // remember the host's last private-map choice
+    const savedPriv = this.settings?.mapPreference;
+    if (savedPriv && MAP_LIST.some(m => m.id === savedPriv)) privMap.value = savedPriv;
     this.$('cancel-queue').onclick = () => { this.net.send({ t: 'leaveQueue' }); this.setQueueUI(null); };
+
+    // ---- instant match against bots (1v1 / 2v2 / 3v3) ----
+    this.botMode = '2v2';
+    for (const btn of this.$$('.bot-mode')) {
+      btn.onclick = () => {
+        this.botMode = btn.dataset.botMode;
+        for (const b of this.$$('.bot-mode')) b.classList.toggle('active', b === btn);
+        this.audio.uiClick();
+      };
+    }
+    this.$('bots-start').onclick = () => {
+      this.audio.uiClick();
+      this.net.send({
+        t: 'playBots',
+        mode: this.botMode,
+        difficulty: this.$('bots-difficulty').value,
+        map: this.mapChoice(),
+      });
+    };
     this.$('party-create').onclick = () => this.net.send({ t: 'partyCreate' });
     // private matches
     const privMode = this.$('private-mode');
     privMode.innerHTML = MODES_UI.map(m => `<option value="${m.id}">${m.name}</option>`).join('');
     this.$('private-create').onclick = () => {
-      this.net.send({ t: 'createPrivate', mode: privMode.value });
+      this.net.send({ t: 'createPrivate', mode: privMode.value, map: this.$('private-map').value });
       this.audio.uiClick();
     };
     this.$('private-join').onclick = () => {
@@ -105,6 +135,15 @@ export class UI {
     this.$('party-join').onclick = () => { const c = this.$('party-code').value.trim(); if (c) this.net.send({ t: 'partyJoin', code: c }); };
     this.$('party-leave').onclick = () => this.net.send({ t: 'partyLeave' });
     this.net.on('party', (m) => this.updatePartyUI(m));
+
+    // ---- play with friends ----
+    this.$('private-copy-link').onclick = () => this.copyInviteLink('join', this.privateCode);
+    this.$('party-copy-link').onclick = () => this.copyInviteLink('party', this.partyCode);
+    this.$('invite-accept').onclick = () => this.acceptInvite();
+    this.$('invite-dismiss').onclick = () => this.hideInvite();
+    this.net.on('friendsStatus', (m) => this.renderFriends(m.friends));
+    this.net.on('invited', (m) => this.showInvite(m));
+    this.net.on('inviteSent', (m) => this.toast(`Invite sent to ${m.to}`));
     this.net.on('queueStatus', (m) => this.setQueueUI(m.mode));
 
     // ---- arsenal ----
@@ -123,11 +162,7 @@ export class UI {
       this.toast('Avatar saved');
       this.audio.uiClick();
     };
-    const liveRecolor = () => {
-      if (!this.avatarRig) return;
-      this.avatarRig.torso.material.color.set(parseInt(this.$('avatar-color').value.slice(1), 16));
-      this.avatarRig.group.children[1].material.color.set(parseInt(this.$('avatar-accent').value.slice(1), 16));
-    };
+    const liveRecolor = () => { this.paintAvatarCard(); };
     this.$('avatar-color').oninput = liveRecolor;
     this.$('avatar-accent').oninput = liveRecolor;
 
@@ -146,13 +181,24 @@ export class UI {
 
     // ---- net events ----
     this.net.on('authOk', () => this.onLoggedIn());
-    this.net.on('profile', (m) => { if (m.challenges) this.challenges = m.challenges; if (m.achievements) this.achievements = m.achievements; this.refreshProfileUI(); });
+    this.net.on('profile', (m) => {
+      if (m.challenges) this.challenges = m.challenges;
+      if (m.achievements) this.achievements = m.achievements;
+      this.refreshProfileUI();
+      this.refreshFriends();   // presence changes with every friend add/remove
+    });
     this.net.on('stats', (m) => { this.challenges = m.challenges; this.achievements = m.achievements; this.renderStats(); });
     this.net.on('leaderboard', (m) => this.renderLeaderboard(m.entries));
-    this.net.on('error', (m) => { this.toast(m.msg); this.$('login-error').textContent = m.msg; });
+    this.net.on('error', (m) => {
+      this.toast(m.msg);
+      this.$('login-error').textContent = m.msg;
+      this.onLoginError(m.msg);
+    });
     this.net.on('toast', (m) => this.toast(m.msg));
     this.net.on('privateRoom', (m) => {
+      this.privateCode = m.code;
       this.$('private-code-display').innerHTML = `Match code <b>${m.code}</b> — share it so friends can join.`;
+      this.renderInviteList();
     });
     this.net.on('mapVote', (m) => this.showMapVote(m));
     this.net.on('mapVoteUpdate', (m) => this.updateVoteCounts(m));
@@ -160,14 +206,56 @@ export class UI {
     this.net.on('matchStart', () => this.cb.onEnterGame());
   }
 
+  // Switch between Sign In / Create Account / Guest, keeping the form honest:
+  // each mode says what it does and the button changes label with it.
+  setLoginMode(mode) {
+    this.loginMode = mode;
+    const tabs = this.loginTabs || { login: 'tab-login', register: 'tab-register', guest: 'tab-guest' };
+    for (const [m, id] of Object.entries(tabs)) this.$(id).classList.toggle('active', m === mode);
+    this.$('login-pass').style.display = mode === 'guest' ? 'none' : 'block';
+    this.$('login-btn').textContent = mode === 'register' ? 'Create Account'
+      : mode === 'guest' ? 'Play as Guest'
+      : 'Enter FRAGLINE';
+    const hint = this.$('login-hint');
+    if (hint) {
+      hint.textContent = mode === 'register'
+        ? 'Pick any username and a password (4+ characters). Your progress is saved to it.'
+        : mode === 'guest'
+          ? 'Guest accounts are saved on this device — no password needed.'
+          : 'New here? Choose "Create Account" first — signing in only works for accounts that exist.';
+    }
+    this.$('login-error').textContent = '';
+  }
+
   doLogin() {
     const username = this.$('login-user').value.trim();
     const password = this.$('login-pass').value;
     this.$('login-error').textContent = '';
     if (!username) { this.$('login-error').textContent = 'Enter a username'; return; }
-    if (this.loginMode === 'guest') this.net.send({ t: 'guest', username });
-    else if (this.loginMode === 'register') this.net.send({ t: 'auth', username, password: password || 'fragline123' });
-    else this.net.send({ t: 'auth', username, password });
+    if (this.loginMode === 'guest') { this.net.send({ t: 'guest', username }); return; }
+    if (this.loginMode === 'register') {
+      if (!/^[a-zA-Z0-9_]{3,16}$/.test(username)) {
+        this.$('login-error').textContent = 'Username must be 3-16 letters, numbers or _';
+        return;
+      }
+      if (password.length < 4) { this.$('login-error').textContent = 'Password must be at least 4 characters'; return; }
+      this.net.send({ t: 'register', username, password });
+      return;
+    }
+    if (!password) { this.$('login-error').textContent = 'Enter your password, or use the Guest tab'; return; }
+    this.net.send({ t: 'auth', username, password });
+  }
+
+  // A failed sign-in for an unknown account is almost always someone who
+  // meant to register: put them on the Create Account tab instead of leaving
+  // them staring at "Account not found".
+  onLoginError(msg) {
+    if (this.loginMode !== 'login') return;
+    if (!/Account not found/i.test(msg || '')) return;
+    this.setLoginMode('register');
+    // the username stays exactly as typed — only the tab changes
+    this.$('login-error').textContent = 'No account with that name yet — pick a password and press Create Account.';
+    try { this.$('login-pass').focus(); } catch { /* ignore */ }
   }
 
   onLoggedIn() {
@@ -191,6 +279,8 @@ export class UI {
     if (name === 'locker') this.renderAvatarPreview();
     if (name === 'shop') this.buildShop();
     if (name === 'profile') this.refreshProfileUI();
+    if (name === 'friends') { this.paintFriends(); this.refreshFriends(); }
+    if (name === 'play') { this.renderInviteList(); this.refreshFriends(); }
     if (name === 'leaderboard') this.net.send({ t: 'getLeaderboard' });
     if (name === 'stats') this.net.send({ t: 'getStats' });
     if (name === 'home') this.refreshProfileUI();
@@ -207,22 +297,205 @@ export class UI {
       card.onclick = () => {
         this.audio.uiClick();
         this.queuedMode = m.id;
-        this.net.send({ t: 'queue', mode: m.id });
+        this.net.send({ t: 'queue', mode: m.id, map: this.mapChoice() });
         this.setQueueUI(m.id);
       };
       grid.appendChild(card);
     }
   }
+  // 'any' = let the lobby vote; anything else is a map the player wants.
+  mapChoice() {
+    const pref = this.mapPreference || 'any';
+    return pref === 'any' ? null : pref;
+  }
+
+  buildMapPicker() {
+    const el = this.$('map-pick');
+    if (!el) return;
+    const entries = [{ id: 'any', name: 'Any map', desc: 'Lobby votes' }, ...MAP_LIST.map(m => ({ id: m.id, name: m.name, desc: m.theme || m.desc || '' }))];
+    el.innerHTML = '';
+    for (const entry of entries) {
+      const btn = document.createElement('button');
+      btn.className = 'map-card';
+      btn.dataset.map = entry.id;
+      btn.innerHTML = `<b>${entry.name}</b><span>${entry.desc}</span>`;
+      btn.onclick = () => this.chooseMap(entry.id);
+      el.appendChild(btn);
+    }
+    const saved = this.settings?.mapPreference;
+    this.mapPreference = saved && entries.some(e => e.id === saved) ? saved : 'any';
+    this.syncMapPicker();
+  }
+
+  chooseMap(id) {
+    this.mapPreference = id;
+    this.audio.uiClick();
+    this.syncMapPicker();
+    try {
+      this.settings.mapPreference = id;
+      localStorage.setItem('fragline-settings', JSON.stringify(this.settings));
+    } catch { /* storage may be blocked */ }
+    // already in a queue: requeue so the server sees the new choice
+    if (this.queuedMode) {
+      this.net.send({ t: 'leaveQueue' });
+      this.net.send({ t: 'queue', mode: this.queuedMode, map: this.mapChoice() });
+      this.setQueueUI(this.queuedMode);
+    }
+  }
+
+  syncMapPicker() {
+    const el = this.$('map-pick');
+    if (!el) return;
+    const pref = this.mapPreference || 'any';
+    el.querySelectorAll('.map-card').forEach(card => {
+      card.classList.toggle('selected', card.dataset.map === pref);
+    });
+    const note = this.$('map-choose-note');
+    if (note) {
+      note.textContent = pref === 'any'
+        ? 'Pick the map yourself, or let the lobby vote.'
+        : `You are choosing ${MAP_LIST.find(m => m.id === pref)?.name || pref} — no vote needed.`;
+    }
+  }
+
   setQueueUI(mode) {
     this.queuedMode = mode;
     this.$('queue-panel').classList.toggle('hidden', !mode);
-    if (mode) this.$('queue-title').textContent = `Finding ${MODES_UI.find(m => m.id === mode)?.name || mode} match…`;
+    if (!mode) return;
+    const modeName = MODES_UI.find(m => m.id === mode)?.name || mode;
+    const pick = this.mapChoice?.();
+    const map = pick ? MAP_LIST.find(m => m.id === pick) : null;
+    this.$('queue-title').textContent = map
+      ? `Finding ${modeName} match on ${map.name}…`
+      : `Finding ${modeName} match…`;
+    this.$('queue-status').textContent = map
+      ? `Your map: ${map.name} — starting without a vote`
+      : 'Searching for players';
   }
   updatePartyUI(m) {
     this.partyCode = m.code;
     this.$('party-info').textContent = m.code ? `Party ${m.code} — members: ${m.members.join(', ')}` : 'Solo — create or join a party to queue together.';
     this.$('party-leave').classList.toggle('hidden', !m.code);
     this.$('party-create').classList.toggle('hidden', !!m.code);
+    this.$('party-copy-link').classList.toggle('hidden', !m.code);
+    this.renderInviteList();
+  }
+
+  // ---------------- play with friends ----------------
+  refreshFriends() {
+    this.net.send({ t: 'friendsStatus' });
+  }
+
+  // Build a shareable link: /?join=CODE or /?party=CODE
+  inviteLink(kind, code) {
+    const base = `${location.origin}${location.pathname}`;
+    return code ? `${base}?${kind}=${encodeURIComponent(code)}` : null;
+  }
+
+  async copyInviteLink(kind, code) {
+    if (!code) { this.toast(kind === 'join' ? 'Host a private match first' : 'Create a party first'); return; }
+    const link = this.inviteLink(kind, code);
+    try {
+      await navigator.clipboard.writeText(link);
+      this.toast('Link copied — send it to a friend');
+    } catch {
+      // clipboard blocked (insecure origin / permissions): show it to copy by hand
+      this.toast(link);
+    }
+    this.audio.uiClick();
+  }
+
+  renderFriends(list) {
+    this.friendViews = list || [];
+    this.paintFriends();
+  }
+
+  // Draw the friend rows from the last known presence. Called immediately when
+  // the page opens so the list never flashes empty while the server replies.
+  paintFriends() {
+    const el = this.$('friend-list');
+    if (el) {
+      if (!this.friendViews.length) {
+        el.innerHTML = '<div class="muted" style="padding:10px 0">No friends yet. Add players by username.</div>';
+      } else {
+        el.innerHTML = this.friendViews.map(f => `
+          <div class="friend-row">
+            <span class="friend-status ${f.online ? 'online' : 'offline'}"></span>
+            <span class="friend-name">${f.name}</span>
+            <span class="muted friend-state">${f.status}</span>
+            ${f.canJoin ? `<button class="btn small primary" data-join="${f.privateCode}">Join</button>` : ''}
+            <button class="btn small ghost" data-invite="${f.name}" ${f.online ? '' : 'disabled'}>Invite</button>
+            <button class="btn small ghost" data-unfriend="${f.name}">Remove</button>
+          </div>`).join('');
+      }
+      el.querySelectorAll('[data-unfriend]').forEach(b => {
+        b.onclick = () => this.net.send({ t: 'removeFriend', username: b.dataset.unfriend });
+      });
+      el.querySelectorAll('[data-join]').forEach(b => {
+        b.onclick = () => { this.net.send({ t: 'joinPrivate', code: b.dataset.join }); this.audio.uiClick(); };
+      });
+      el.querySelectorAll('[data-invite]').forEach(b => {
+        b.onclick = () => this.inviteFriend(b.dataset.invite);
+      });
+    }
+    this.renderInviteList();
+  }
+
+  inviteFriend(name) {
+    this.net.send({ t: 'invite', to: name });
+    this.audio.uiClick();
+  }
+
+  // the quick-invite list on the play page
+  renderInviteList() {
+    const el = this.$('friends-invite-list');
+    if (!el) return;
+    const views = this.friendViews || [];
+    const hint = this.$('invite-hint');
+    if (hint) {
+      hint.textContent = this.privateCode
+        ? `(match ${this.privateCode})`
+        : this.partyCode ? `(party ${this.partyCode})` : '(host a private match first)';
+    }
+    if (!views.length) {
+      el.innerHTML = '<span class="muted">No friends yet — add players on the Friends page.</span>';
+      return;
+    }
+    el.innerHTML = views.map(f => `
+      <span class="invite-chip ${f.online ? 'online' : 'offline'}">
+        <span class="friend-status ${f.online ? 'online' : 'offline'}"></span>${f.name}
+        <button class="btn small ghost" data-quick-invite="${f.name}" ${f.online ? '' : 'disabled'}>Invite</button>
+      </span>`).join('');
+    el.querySelectorAll('[data-quick-invite]').forEach(b => {
+      b.onclick = () => this.inviteFriend(b.dataset.quickInvite);
+    });
+  }
+
+  showInvite(m) {
+    this.pendingInvite = m;
+    const bar = this.$('invite-bar');
+    if (!bar) return;
+    const what = m.kind === 'party' ? `a party (${m.code})` : `a private match (${m.code})`;
+    this.$('invite-text').textContent = `${m.from} invited you to ${what}`;
+    bar.classList.remove('hidden');
+    clearTimeout(this.inviteTimer);
+    this.inviteTimer = setTimeout(() => this.hideInvite(), 30000);
+    this.audio.uiClick();
+  }
+
+  hideInvite() {
+    clearTimeout(this.inviteTimer);
+    const bar = this.$('invite-bar');
+    if (bar) bar.classList.add('hidden');
+  }
+
+  acceptInvite() {
+    const inv = this.pendingInvite;
+    this.hideInvite();
+    if (!inv) return;
+    if (inv.kind === 'party') this.net.send({ t: 'partyJoin', code: inv.code });
+    else this.net.send({ t: 'joinPrivate', code: inv.code });
+    this.audio.uiClick();
   }
 
   // ---------------- arsenal ----------------
@@ -280,26 +553,69 @@ export class UI {
         return;
       }
       this.previewRenderer.setSize(520, 300, false);
+      this.previewRenderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+      this.previewRenderer.outputColorSpace = THREE.SRGBColorSpace;
+      this.previewRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+      this.previewRenderer.toneMappingExposure = 1.15;
+      this.previewRenderer.shadowMap.enabled = true;
+      this.previewRenderer.shadowMap.type = THREE.PCFSoftShadowMap;
       this.previewScene = new THREE.Scene();
-      this.previewScene.add(new THREE.HemisphereLight(0xffffff, 0x222222, 1.1));
-      const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(2, 3, 2); this.previewScene.add(key);
-      const rim = new THREE.DirectionalLight(0xff8c1a, 0.8); rim.position.set(-2, 1, -2); this.previewScene.add(rim);
-      this.previewCamera = new THREE.PerspectiveCamera(40, 520 / 300, 0.1, 10);
-      this.previewCamera.position.set(0.55, 0.25, 0.55);
-      this.previewCamera.lookAt(0, 0, -0.05);
+      // studio lighting: key, warm rim and a soft sky-derived ambient
+      this.previewScene.add(new THREE.HemisphereLight(0xbcd4ff, 0x141821, 0.85));
+      const key = new THREE.DirectionalLight(0xffffff, 2.6);
+      key.position.set(1.6, 3.4, 2.2);
+      key.castShadow = true;
+      key.shadow.mapSize.set(1024, 1024);
+      key.shadow.camera.left = -1; key.shadow.camera.right = 1;
+      key.shadow.camera.top = 1; key.shadow.camera.bottom = -1;
+      key.shadow.bias = -0.0008;
+      this.previewScene.add(key);
+      const rim = new THREE.DirectionalLight(0xff9a4a, 1.9); rim.position.set(-2, 1.2, -2); this.previewScene.add(rim);
+      const fill = new THREE.DirectionalLight(0x6fa8ff, 0.7); fill.position.set(2, -1.5, 1); this.previewScene.add(fill);
+      try {
+        const env = buildEnvironment(this.previewRenderer, {
+          width: 128, height: 64, skyTop: 0x1a2434, horizon: 0x4a5a72, ground: 0x0c0f14, haze: 0.4,
+        });
+        if (env) this.previewScene.environment = env.texture;
+      } catch { /* IBL is optional in the menu */ }
+      // shadow-catching floor so the weapon sits in the scene
+      const floor = new THREE.Mesh(
+        new THREE.PlaneGeometry(6, 6),
+        new THREE.MeshStandardMaterial({ color: 0x10141b, roughness: 0.55, metalness: 0.35 }),
+      );
+      floor.rotation.x = -Math.PI / 2;
+      floor.position.y = -0.28;
+      floor.receiveShadow = true;
+      this.previewScene.add(floor);
+      this.previewCamera = new THREE.PerspectiveCamera(38, 520 / 300, 0.05, 12);
+      this.previewPivot = new THREE.Group();
+      this.previewScene.add(this.previewPivot);
     }
-    if (this.previewModel) this.previewScene.remove(this.previewModel);
+    if (this.previewModel) this.previewPivot.remove(this.previewModel);
     this.previewModel = buildWeaponModel(weapon.id, color);
-    this.previewScene.add(this.previewModel);
+    this.previewModel.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
+    // centre and frame whatever the weapon's real length is
+    const box = new THREE.Box3().setFromObject(this.previewModel);
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    this.previewModel.position.sub(center);
+    const fit = Math.max(size.z, size.x * 1.6, 0.42);
+    const dist = fit * 1.45;
+    this.previewCamera.position.set(dist * 0.62, dist * 0.28, dist * 0.72);
+    this.previewCamera.lookAt(0, 0, 0);
+    this.previewCamera.updateProjectionMatrix();
+    this.previewPivot.add(this.previewModel);
     this.previewWeapon = weapon;
   }
   renderPreview(dt) {
     if (!this.previewRenderer || !this.$('page-arsenal').classList.contains('active')) return;
-    this.previewModel.rotation.y += dt * (this.inspectT > 0 ? 2.4 : 0.5);
+    const pivot = this.previewPivot || this.previewScene;
+    if (this.previewModel) this.previewModel.rotation.y += dt * (this.inspectT > 0 ? 2.4 : 0.5);
     if (this.inspectT > 0) {
       this.inspectT -= dt;
       this.previewModel.rotation.x = Math.sin((2.6 - this.inspectT) * 2.2) * 0.35;
     } else this.previewModel.rotation.x = 0;
+    pivot.rotation.y = Math.sin(performance.now() * 0.0002) * 0.12;
     this.previewRenderer.render(this.previewScene, this.previewCamera);
   }
   cycleSkin(dir) {
@@ -340,43 +656,28 @@ export class UI {
   }
 
   // ---------------- locker ----------------
+  // The locker edits operator colours only. We deliberately do not render a
+  // player model here: players appear in the world only when the server has a
+  // real player in the match.
   renderAvatarPreview() {
-    const canvas = this.$('avatar-preview');
     const profile = this.net.profile;
     if (!profile) return;
     this.$('avatar-color').value = '#' + profile.avatar.color.toString(16).padStart(6, '0');
     this.$('avatar-accent').value = '#' + profile.avatar.accent.toString(16).padStart(6, '0');
-    if (this.avatarFailed) return;
-    if (!this.avatarRenderer) {
-      try {
-        this.avatarRenderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-      } catch (err) {
-        this.avatarFailed = true;
-        console.warn('[fragline] avatar preview disabled:', err.message);
-        return;
-      }
-      this.avatarRenderer.setSize(300, 420, false);
-      this.avatarScene = new THREE.Scene();
-      this.avatarScene.add(new THREE.HemisphereLight(0xffffff, 0x222222, 1.2));
-      const key = new THREE.DirectionalLight(0xffffff, 1.8); key.position.set(2, 4, 3); this.avatarScene.add(key);
-      this.avatarCamera = new THREE.PerspectiveCamera(35, 300 / 420, 0.1, 20);
-      this.avatarCamera.position.set(0, 1.2, 3.4);
-      this.avatarCamera.lookAt(0, 1, 0);
-      this.avatarRig = new CharacterRig(0x3a6ea5, 0xd8d8d8, 'A');
-      this.avatarScene.add(this.avatarRig.group);
-    }
-    this.avatarRig.group.children.forEach(() => {});
-    // recolor live
-    const color = parseInt(this.$('avatar-color').value.slice(1), 16);
-    const accent = parseInt(this.$('avatar-accent').value.slice(1), 16);
-    this.avatarRig.torso.material.color.set(color);
-    this.avatarRig.group.children[1].material.color.set(accent);
+    this.paintAvatarCard();
   }
-  renderAvatar(dt) {
-    if (!this.avatarRenderer || !this.$('page-locker').classList.contains('active')) return;
-    this.avatarRig.group.rotation.y += dt * 0.6;
-    this.avatarRig.update(dt, { pos: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, vel: { x: 0, z: 0 }, alive: true, crouch: false });
-    this.avatarRenderer.render(this.avatarScene, this.avatarCamera);
+
+  paintAvatarCard() {
+    const card = this.$('avatar-card');
+    if (!card) return;
+    const body = this.$('avatar-color').value;
+    const accent = this.$('avatar-accent').value;
+    const bodyChip = card.querySelector('.ac-body');
+    const accentChip = card.querySelector('.ac-accent');
+    const visorChip = card.querySelector('.ac-visor');
+    if (bodyChip) bodyChip.style.background = body;
+    if (accentChip) accentChip.style.background = accent;
+    if (visorChip) visorChip.style.background = `linear-gradient(90deg, ${body}, ${accent})`;
   }
 
   // ---------------- shop ----------------
@@ -396,11 +697,21 @@ export class UI {
         return;
       }
       this.shopRenderer.setSize(220, 90, false);
+      this.shopRenderer.outputColorSpace = THREE.SRGBColorSpace;
+      this.shopRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+      this.shopRenderer.toneMappingExposure = 1.15;
       this.shopScene = new THREE.Scene();
-      this.shopScene.add(new THREE.HemisphereLight(0xffffff, 0x222222, 1.2));
-      const l = new THREE.DirectionalLight(0xffffff, 1.5); l.position.set(1, 2, 2); this.shopScene.add(l);
-      this.shopCamera = new THREE.PerspectiveCamera(40, 220 / 90, 0.1, 10);
-      this.shopCamera.position.set(0.4, 0.2, 0.5); this.shopCamera.lookAt(0, 0, -0.05);
+      this.shopScene.add(new THREE.HemisphereLight(0xbcd4ff, 0x161a22, 0.9));
+      const l = new THREE.DirectionalLight(0xffffff, 2.4); l.position.set(1, 2, 2); this.shopScene.add(l);
+      const rl = new THREE.DirectionalLight(0xff9a4a, 1.4); rl.position.set(-1.5, 0.6, -1.5); this.shopScene.add(rl);
+      try {
+        const env = buildEnvironment(this.shopRenderer, {
+          width: 96, height: 48, skyTop: 0x1a2434, horizon: 0x4a5a72, ground: 0x0c0f14,
+        });
+        if (env) this.shopScene.environment = env.texture;
+      } catch { /* optional */ }
+      this.shopCamera = new THREE.PerspectiveCamera(38, 220 / 90, 0.05, 10);
+      this.shopCamera.position.set(0.34, 0.18, 0.46); this.shopCamera.lookAt(0, -0.02, -0.04);
     }
     for (const w of WEAPON_LIST) {
       w.skinColors.forEach((color, idx) => {
@@ -583,12 +894,8 @@ export class UI {
         </div>
       </div>`;
     // friends
-    this.$('friend-list').innerHTML = p.friends.length
-      ? p.friends.map(f => `<div class="friend-row"><span>${f}</span><button class="btn small ghost" data-unfriend="${f}">Remove</button></div>`).join('')
-      : '<div class="muted" style="padding:10px 0">No friends yet. Add players by username.</div>';
-    this.$('friend-list').querySelectorAll('[data-unfriend]').forEach(b => {
-      b.onclick = () => this.net.send({ t: 'removeFriend', username: b.dataset.unfriend });
-    });
+    // the friends panel renders live presence; keep the stored names in sync
+    if (!this.friendViews) this.friendViews = p.friends.map(name => ({ name, online: false, status: 'offline' }));
     this.buildArsenal();
   }
   renderLeaderboard(entries) {
@@ -650,6 +957,10 @@ export class UI {
       el.checked = !!s[key];
       el.onchange = () => { s[key] = el.checked; this.saveSettings(); this.applySettings(); after && after(); };
     };
+    tog('set-ao', 'ambientOcclusion');
+    tog('set-ibl', 'ibl');
+    tog('set-bloom', 'bloom');
+    bind('set-exposure', 'exposure', v => v.toFixed(2));
     tog('set-showfps', 'showFps');
     tog('set-dynamicres', 'dynamicRes');
     tog('set-contrast', 'contrast');

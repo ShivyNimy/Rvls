@@ -141,8 +141,39 @@ check('keybind rows rendered', kbRows.length >= 10);
 // --- queue flow ---
 ui.showPage('play');
 const modeCard = window.document.querySelector('#mode-grid > *');
+
+// --- map choice: pick the map instead of letting the lobby vote ---
+const mapCards = window.document.querySelectorAll('#map-pick .map-card');
+check('map picker lists every map plus "any"', mapCards.length >= 4);
+check('"any map" is the default', mapCards[0].classList.contains('selected'));
+const pickTarget = mapCards[2];
+const pickedId = pickTarget.dataset.map;
+pickTarget.click();
+check('picking a map highlights it', pickTarget.classList.contains('selected'));
+check('picking a map clears the previous highlight', !mapCards[0].classList.contains('selected'));
+check('map choice persists to settings',
+  JSON.parse(window.localStorage.getItem('fragline-settings')).mapPreference === pickedId);
+
 modeCard.click();
 check('clicking a mode sends a queue request', net.sent.some(m => m.t === 'queue'));
+const queueMsg = net.sent.filter(m => m.t === 'queue').pop();
+check('the queue request carries the chosen map', queueMsg && queueMsg.map === pickedId);
+check('queue panel names the chosen map',
+  window.document.getElementById('queue-title').textContent.toLowerCase().includes(pickedId.slice(0, 4)),
+  `title="${window.document.getElementById('queue-title').textContent}" picked=${pickedId}`);
+
+// back to "any" and queue again: the request must not pin a map
+mapCards[0].click();
+check('choosing "any map" clears the preference',
+  JSON.parse(window.localStorage.getItem('fragline-settings')).mapPreference === 'any');
+
+// --- private match map selector ---
+const privMap = window.document.getElementById('private-map');
+check('private match has a map selector', privMap && privMap.options.length >= 3);
+privMap.value = privMap.options[1].value;
+window.document.getElementById('private-create').click();
+const priv = net.sent.filter(m => m.t === 'createPrivate').pop();
+check('hosting a private match sends the chosen map', priv && priv.map === privMap.options[1].value);
 
 // --- map vote interaction ---
 net.emit('mapVote', {
@@ -166,6 +197,135 @@ check('vote overlay hidden after start', window.document.getElementById('map-vot
 // --- error/toast surface ---
 net.emit('error', { msg: 'Party not found' });
 check('errors surface to the player', window.document.body.textContent.includes('Party not found'));
+
+// --- typing into a field must not be eaten by the game's key bindings ---
+{
+  const { InputManager } = await import('../client/src/input.js');
+  const kb = { ...DEFAULT_KEYBINDS };
+  const actions = [];
+  const im = new InputManager({
+    keybinds: kb, settings: { ...DEFAULT_SETTINGS },
+    canvas: window.document.getElementById('game-canvas') || window.document.createElement('canvas'),
+    onAction: (a, down) => actions.push(`${a}:${down}`),
+  });
+
+  const fire = (el, code, key) => {
+    const ev = new window.KeyboardEvent('keydown', { code, key, bubbles: true, cancelable: true });
+    el.dispatchEvent(ev);
+    return ev.defaultPrevented;
+  };
+
+  const user = window.document.getElementById('login-user');
+  user.value = '';
+  const eaten = [];
+  for (const [code, key] of [['KeyR', 'r'], ['Digit1', '1'], ['Digit2', '2'], ['KeyF', 'f'], ['Space', ' ']]) {
+    if (fire(user, code, key)) eaten.push(key);
+  }
+  const typed = ['KeyR', 'Digit1', 'Digit2', 'KeyF', 'Space'];
+  check('no keystroke is swallowed while a text field has focus', eaten.length === 0);
+  check(`typing "r" in the username field works (${typed.length} keys checked)`, !eaten.includes('r'));
+  check('typing does not fire weapon actions', actions.length === 0);
+  check('the game never sees the typed keys', !im.kbm.keys.has('KeyR'));
+
+  // ...but in a match (pointer captured) the same key is a game action
+  actions.length = 0;
+  im.kbm.locked = true;
+  const canvas = im.canvas;
+  const consumed = fire(canvas, 'KeyR', 'r');
+  check('r still reloads during a match', actions.includes('reload:true'));
+  check('r is swallowed from the browser during a match', consumed === true);
+  im.kbm.locked = false;
+
+  // focusing a field stops a held movement key instead of walking forever
+  actions.length = 0;
+  const keyDown = new window.KeyboardEvent('keydown', { code: 'KeyW', key: 'w', bubbles: true, cancelable: true });
+  canvas.dispatchEvent(keyDown);
+  im.kbm.keys.add('KeyW');
+  user.focus();
+  check('focusing a field releases held game keys', im.kbm.keys.size === 0);
+
+  im.destroy?.();
+  document.removeEventListener?.('keydown', () => {});
+}
+
+// --- account creation: the Create Account tab must actually register ---
+const usernameField = window.document.getElementById('login-user');
+const passField = window.document.getElementById('login-pass');
+const loginBtn = window.document.getElementById('login-btn');
+
+net.sent.length = 0;
+window.document.getElementById('tab-login').click();
+check('sign-in mode labels the button', loginBtn.textContent === 'Enter FRAGLINE');
+check('sign-in hides nothing of the password field', passField.style.display !== 'none');
+usernameField.value = 'NewPlayer';
+passField.value = 'hunter2';
+loginBtn.click();
+check('signing in sends an auth request', net.sent.some(m => m.t === 'auth' && m.username === 'NewPlayer'));
+
+net.sent.length = 0;
+window.document.getElementById('tab-register').click();
+check('create-account mode relabels the button', loginBtn.textContent === 'Create Account');
+check('create-account explains itself',
+  window.document.getElementById('login-hint').textContent.toLowerCase().includes('password'));
+loginBtn.click();
+check('creating an account sends a register request', net.sent.some(m => m.t === 'register' && m.username === 'NewPlayer' && m.password === 'hunter2'));
+check('creating an account does not send a plain auth request', !net.sent.some(m => m.t === 'auth'));
+
+net.sent.length = 0;
+passField.value = 'ab';
+loginBtn.click();
+check('a too-short password is caught before sending', net.sent.length === 0);
+check('a too-short password explains itself',
+  window.document.getElementById('login-error').textContent.toLowerCase().includes('password'));
+
+net.sent.length = 0;
+passField.value = 'hunter2';
+usernameField.value = 'a';
+loginBtn.click();
+check('a too-short username is caught before sending', net.sent.length === 0);
+
+// the "Account not found" dead end now moves the player to Create Account
+window.document.getElementById('tab-login').click();
+usernameField.value = 'TypoUser';
+passField.value = 'hunter2';
+net.emit('error', { msg: 'Account not found. Create one first.' });
+check('"account not found" switches to the create-account tab',
+  window.document.getElementById('tab-register').classList.contains('active'));
+check('the button follows the automatic switch', loginBtn.textContent === 'Create Account');
+check('the username is kept after the switch', usernameField.value === 'TypoUser');
+check('the player is told what to do',
+  /no account/i.test(window.document.getElementById('login-error').textContent));
+
+// a wrong password must NOT flip tabs — that account exists
+window.document.getElementById('tab-login').click();
+net.emit('error', { msg: 'Wrong password' });
+check('a wrong password keeps you on sign in',
+  window.document.getElementById('tab-login').classList.contains('active'));
+
+// guest mode
+window.document.getElementById('tab-guest').click();
+net.sent.length = 0;
+check('guest mode hides the password field', passField.style.display === 'none');
+loginBtn.click();
+check('guest mode sends a guest request', net.sent.some(m => m.t === 'guest'));
+window.document.getElementById('tab-login').click();
+
+// --- instant match vs bots (1v1 / 2v2 / 3v3) ---
+{
+  const startBtn = window.document.getElementById('bots-start');
+  check('the play page offers an instant bots match', !!startBtn);
+  net.sent.length = 0;
+  window.document.querySelectorAll('.bot-mode').forEach(b => { if (b.dataset.botMode === '3v3') b.click(); });
+  check('choosing 3v3 marks the button', window.document.querySelector('.bot-mode[data-bot-mode="3v3"]').classList.contains('active'));
+  window.document.getElementById('bots-difficulty').value = 'elite';
+  startBtn.click();
+  const req = net.sent.find(m => m.t === 'playBots');
+  check('starting a bots match sends the mode', !!req && req.mode === '3v3');
+  check('starting a bots match sends the difficulty', !!req && req.difficulty === 'elite');
+  check('starting a bots match sends the chosen map', !!req && 'map' in req);
+  const modeCards = window.document.querySelectorAll('#mode-grid .mode-card').length;
+  check(`the queue modes are still there alongside it (${modeCards})`, modeCards >= 6);
+}
 
 // --- friends ---
 ui.showPage('friends');

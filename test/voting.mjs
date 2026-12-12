@@ -1,6 +1,6 @@
 // FRAGLINE map voting test
 import WebSocket from 'ws';
-const URL = 'ws://localhost:3000';
+const URL = process.env.FRAGLINE_WS || 'ws://localhost:3000';
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let failures = 0;
 const check = (n, c) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${n}`); if (!c) failures++; };
@@ -86,6 +86,62 @@ b.ws.send(JSON.stringify({ t: 'leaveMatch' }));
 c1.ws.send(JSON.stringify({ t: 'leaveMatch' }));
 c2.ws.send(JSON.stringify({ t: 'leaveMatch' }));
 await sleep(150);
+
+// ---- explicit map choice: no vote at all ----
+const { MAP_LIST } = await import('../shared/maps.js');
+const d1 = await client();
+d1.ws.send(JSON.stringify({ t: 'guest', username: 'Pick' + process.pid }));
+await on(d1, 'authOk');
+const wanted = MAP_LIST[1].id;
+const pickStart = onNext(d1, 'matchStart');
+d1.ws.send(JSON.stringify({ t: 'queue', mode: 'practice', map: wanted }));
+const picked = await pickStart;
+check('choosing a map starts that map straight away', !!picked && picked.map === wanted);
+check('choosing a map skips the vote', !d1.msgs.some(m => m.t === 'mapVote'));
+d1.ws.send(JSON.stringify({ t: 'leaveMatch' }));
+await sleep(200);
+
+// invalid map id falls back to the vote instead of breaking matchmaking
+const e1 = await client(), e2 = await client();
+e1.ws.send(JSON.stringify({ t: 'guest', username: 'BadPickA' + process.pid }));
+await on(e1, 'authOk');
+e2.ws.send(JSON.stringify({ t: 'guest', username: 'BadPickB' + process.pid }));
+await on(e2, 'authOk');
+const badVoteP = onNext(e1, 'mapVote');
+e1.ws.send(JSON.stringify({ t: 'queue', mode: '1v1', map: 'nope' }));
+e2.ws.send(JSON.stringify({ t: 'queue', mode: '1v1', map: 'nope' }));
+const badVote = await badVoteP;
+check('an unknown map id falls back to the vote', !!badVote && badVote.options.length >= 2);
+
+// two different picks: vote, with both picks on the ballot
+await sleep(100);
+const f1 = await client(), f2 = await client();
+f1.ws.send(JSON.stringify({ t: 'guest', username: 'MixA' + process.pid }));
+await on(f1, 'authOk');
+f2.ws.send(JSON.stringify({ t: 'guest', username: 'MixB' + process.pid }));
+await on(f2, 'authOk');
+const mixedP = onNext(f1, 'mapVote');
+f1.ws.send(JSON.stringify({ t: 'queue', mode: '1v1', map: MAP_LIST[0].id }));
+f2.ws.send(JSON.stringify({ t: 'queue', mode: '1v1', map: MAP_LIST[2].id }));
+const mixed = await mixedP;
+check('conflicting picks still go to a vote', !!mixed);
+check('every picker gets their map on the ballot',
+  !!mixed && mixed.options.some(o => o.id === MAP_LIST[0].id) && mixed.options.some(o => o.id === MAP_LIST[2].id));
+
+// one pick and one abstention: vote, with the pick on the ballot
+await sleep(100);
+const g1 = await client(), g2 = await client();
+g1.ws.send(JSON.stringify({ t: 'guest', username: 'OneA' + process.pid }));
+await on(g1, 'authOk');
+g2.ws.send(JSON.stringify({ t: 'guest', username: 'OneB' + process.pid }));
+await on(g2, 'authOk');
+const soloP = onNext(g1, 'mapVote');
+g1.ws.send(JSON.stringify({ t: 'queue', mode: '1v1', map: MAP_LIST[2].id }));
+g2.ws.send(JSON.stringify({ t: 'queue', mode: '1v1' }));
+const solo = await soloP;
+check('a lone pick is guaranteed a place on the ballot', !!solo && solo.options.some(o => o.id === MAP_LIST[2].id));
+
+for (const c of [d1, e1, e2, f1, f2, g1, g2]) c.ws.close();
 
 console.log(failures === 0 ? '\nVOTING TESTS PASSED' : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);

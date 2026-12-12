@@ -45,6 +45,14 @@ const STATES = {
   reload:   { priority: 8, dur: a => a.reload },
 };
 
+// Resting hip presentation: a few degrees of yaw toward screen centre, a
+// touch of pitch and roll. Overridable per weapon with `anim.hipRot`.
+const DEFAULT_HIP_ROT = [0.02, 0.075, 0.045];
+export function hipRotation(anim) {
+  const r = anim && anim.hipRot;
+  return Array.isArray(r) && r.length === 3 ? r : DEFAULT_HIP_ROT;
+}
+
 export class Animator {
   constructor(rig, onEvent) {
     this.rig = rig; // THREE.Group (weapon view model root)
@@ -72,7 +80,7 @@ export class Animator {
     this.state = 'idle'; this.stateTime = 0;
     this.adsBlend = 0;
     this.pose.p.set(...this.anim.hipPos);
-    this.pose.r.set(0, 0, 0);
+    this.pose.r.set(...hipRotation(this.anim));
   }
 
   // Request a state. Returns false if a higher-priority state blocks it.
@@ -85,7 +93,12 @@ export class Animator {
     // capture current pose for blending
     this.blendFrom = { p: this.pose.p.clone(), r: this.pose.r.clone() };
     this.blendTime = 0;
-    this.blendDur = name === 'shoot' ? 0.03 : 0.12;
+    // short blends for fast states, longer for heavy ones (per weapon feel)
+    this.blendDur = name === 'shoot' ? 0.03
+      : name === 'melee' ? 0.06
+      : name === 'reload' ? 0.16
+      : name === 'equip' || name === 'unequip' ? 0.14
+      : 0.12;
     this.state = name;
     this.stateTime = 0;
     this.eventsFired.clear();
@@ -111,7 +124,13 @@ export class Animator {
     switch (name) {
       case 'idle': case 'adsIdle': {
         const k = ctx.ads; // 0..1
-        return { p: [hip[0] + (ads[0] - hip[0]) * k, hip[1] + (ads[1] - hip[1]) * k, hip[2] + (ads[2] - hip[2]) * k], r: [0, 0, 0] };
+        // Straight-back at rest looks like a prop hanging in the corner; a
+        // small yaw/pitch presents the receiver's side and reads as held.
+        const hr = hipRotation(a);
+        return {
+          p: [hip[0] + (ads[0] - hip[0]) * k, hip[1] + (ads[1] - hip[1]) * k, hip[2] + (ads[2] - hip[2]) * k],
+          r: [hr[0] * (1 - k), hr[1] * (1 - k), hr[2] * (1 - k)],
+        };
       }
       case 'sprint': {
         const s = a.sprintRot;
@@ -181,7 +200,21 @@ export class Animator {
     else if (name === 'melee') fire('ml', 0.16, 'meleeHit');
   }
 
+  // Split long frames into sub-steps: a hitching frame then eases through the
+  // pose instead of teleporting the weapon, which is what makes motion read as
+  // smooth even when the frame rate dips.
   update(dt, ctx) {
+    if (!this.anim) return;
+    if (dt > 1 / 45) {
+      const steps = Math.min(4, Math.ceil(dt / (1 / 90)));
+      const step = dt / steps;
+      for (let i = 0; i < steps; i++) this.step(step, ctx);
+      return;
+    }
+    this.step(dt, ctx);
+  }
+
+  step(dt, ctx) {
     if (!this.anim) return;
     this.stateTime += dt;
     const def = STATES[this.state];

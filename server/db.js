@@ -73,11 +73,25 @@ export function createUser(username, password) {
   return { user };
 }
 
+// Create a password-protected account. Separate from createUser() so the
+// "Create Account" button cannot silently become a no-password guest record.
+export function registerUser(username, password) {
+  const name = String(username ?? '').trim();
+  const pass = String(password ?? '');
+  if (!/^[a-zA-Z0-9_]{3,16}$/.test(name)) return { error: 'Username must be 3-16 letters, numbers or _' };
+  if (pass.length < 4) return { error: 'Password must be at least 4 characters' };
+  if (pass.length > 128) return { error: 'Password is too long' };
+  if (db.byName[name.toLowerCase()]) return { error: 'That username is taken — sign in instead' };
+  const r = createUser(name, pass);
+  if (r.error) return r;
+  return { user: r.user, created: true };
+}
+
 export function verifyUser(username, password) {
   const id = db.byName[username.toLowerCase()];
   if (!id) return { error: 'Account not found. Create one first.' };
   const user = db.users[id];
-  if (!user.passHash) return { error: 'This account has no password. Use guest login.' };
+  if (!user.passHash) return { error: 'That account was created as a guest — use the Guest tab' };
   if (hashPass(password, user.salt) !== user.passHash) return { error: 'Wrong password' };
   return { user };
 }

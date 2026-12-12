@@ -17,7 +17,8 @@ export const WEAPONS = {
     anim: { // animation personality
       equip: 0.45, unequip: 0.3, reload: 2.1, inspect: 2.6,
       bobAmp: 1.0, swayAmp: 1.0, recoilKick: 0.05, recoilRot: 0.045,
-      adsPos: [0, -0.148, -0.32], hipPos: [0.22, -0.24, -0.5],
+      adsPos: [0, -0.148, -0.32], hipPos: [0.165, -0.152, -0.500],
+        hipRot: [0.030, 0.200, 0.050],
       sprintRot: [0.5, 0.35, 0.15], inspectRot: [0.4, -0.9, 0.2],
     },
     skinColors: [0x2b2f36, 0x3a4a3f, 0x5c3a2e, 0x2e3a5c, 0x6b6f75],
@@ -34,7 +35,8 @@ export const WEAPONS = {
     anim: {
       equip: 0.38, unequip: 0.26, reload: 1.7, inspect: 2.2,
       bobAmp: 1.25, swayAmp: 1.15, recoilKick: 0.03, recoilRot: 0.028,
-      adsPos: [0, -0.142, -0.3], hipPos: [0.2, -0.22, -0.45],
+      adsPos: [0, -0.142, -0.3], hipPos: [0.160, -0.148, -0.455],
+        hipRot: [0.028, 0.205, 0.048],
       sprintRot: [0.55, 0.4, 0.2], inspectRot: [0.35, -1.1, 0.25],
     },
     skinColors: [0x33302b, 0x4a2e3a, 0x2e4a3a, 0x707070, 0x8a6d2f],
@@ -51,7 +53,8 @@ export const WEAPONS = {
     anim: {
       equip: 0.55, unequip: 0.35, reload: 2.8, inspect: 2.8,
       bobAmp: 0.85, swayAmp: 0.9, recoilKick: 0.11, recoilRot: 0.11,
-      adsPos: [0, -0.15, -0.34], hipPos: [0.24, -0.25, -0.52],
+      adsPos: [0, -0.15, -0.34], hipPos: [0.180, -0.168, -0.520],
+        hipRot: [0.026, 0.185, 0.044],
       sprintRot: [0.45, 0.3, 0.1], inspectRot: [0.5, -0.7, 0.15],
     },
     skinColors: [0x4a3524, 0x2b2b2b, 0x5c2e2e, 0x3f4a3a, 0x6e5a3a],
@@ -68,7 +71,8 @@ export const WEAPONS = {
     anim: {
       equip: 0.6, unequip: 0.4, reload: 3.2, inspect: 3.0,
       bobAmp: 0.7, swayAmp: 0.8, recoilKick: 0.14, recoilRot: 0.13,
-      adsPos: [0, -0.155, -0.36], hipPos: [0.26, -0.26, -0.55],
+      adsPos: [0, -0.155, -0.36], hipPos: [0.195, -0.176, -0.545],
+        hipRot: [0.022, 0.180, 0.040],
       sprintRot: [0.4, 0.25, 0.08], inspectRot: [0.45, -0.6, 0.1],
     },
     skinColors: [0x2e3a2e, 0x3a2e2e, 0x232323, 0x4a4a52, 0x6b5a2e],
@@ -85,7 +89,8 @@ export const WEAPONS = {
     anim: {
       equip: 0.3, unequip: 0.2, reload: 1.4, inspect: 1.8,
       bobAmp: 1.35, swayAmp: 1.3, recoilKick: 0.045, recoilRot: 0.05,
-      adsPos: [0, -0.138, -0.28], hipPos: [0.18, -0.2, -0.4],
+      adsPos: [0, -0.138, -0.28], hipPos: [0.150, -0.142, -0.400],
+        hipRot: [0.032, 0.190, 0.044],
       sprintRot: [0.6, 0.45, 0.25], inspectRot: [0.3, -1.2, 0.3],
     },
     skinColors: [0x2b2b30, 0x8a8f96, 0x3a2e4a, 0x6e2e2e, 0xd8d8d8],
@@ -102,7 +107,8 @@ export const WEAPONS = {
     anim: {
       equip: 0.32, unequip: 0.22, reload: 1.6, inspect: 1.9,
       bobAmp: 1.3, swayAmp: 1.25, recoilKick: 0.035, recoilRot: 0.04,
-      adsPos: [0, -0.14, -0.29], hipPos: [0.19, -0.21, -0.42],
+      adsPos: [0, -0.14, -0.29], hipPos: [0.158, -0.148, -0.410],
+        hipRot: [0.032, 0.195, 0.048],
       sprintRot: [0.58, 0.42, 0.22], inspectRot: [0.32, -1.15, 0.28],
     },
     skinColors: [0x1f1f22, 0x5c5c2e, 0x2e4a5c, 0x8a8f96, 0x4a2e3a],
@@ -119,7 +125,8 @@ export const WEAPONS = {
     anim: {
       equip: 0.25, unequip: 0.18, reload: 0, inspect: 1.6,
       bobAmp: 1.5, swayAmp: 1.4, recoilKick: 0, recoilRot: 0,
-      adsPos: [0, -0.2, -0.4], hipPos: [0.2, -0.24, -0.42],
+      adsPos: [0, -0.2, -0.4], hipPos: [0.165, -0.170, -0.430],
+        hipRot: [0.024, 0.175, 0.055],
       sprintRot: [0.5, 0.5, 0.3], inspectRot: [0.2, -1.3, 0.4],
     },
     skinColors: [0x9aa0a8, 0x2b2b2b, 0x8a6d2f, 0x5c2e2e, 0x3a4a5c],

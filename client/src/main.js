@@ -10,6 +10,7 @@ import { PlayerController } from './player.js';
 import { Animator } from './animator.js';
 import { buildWeaponModel, buildMuzzleFlash, fireMuzzleFlash, updateMuzzleFlash } from './viewmodel.js';
 import { buildWorld, CharacterRig, Effects } from './world.js';
+import { PostFX } from './postfx.js';
 import { HUD } from './hud.js';
 import { UI, DEFAULT_SETTINGS, DEFAULT_KEYBINDS } from './ui.js';
 import { DevTools } from './devtools.js';
@@ -46,6 +47,12 @@ try {
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+// tone mapping is either done by the renderer (no post) or by the composite
+// pass (bloom on), never both
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1;
+const postfx = new PostFX(renderer, { bloom: false });
 const dynRes = new DynamicResolution({});
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(settings.fov, 16 / 9, 0.05, 400);
@@ -76,12 +83,46 @@ const G = {
 
 function resize() {
   renderer.setSize(innerWidth, innerHeight, false);
+  const dbs = renderer.getDrawingBufferSize(new THREE.Vector2());
+  postfx.setSize(dbs.x, dbs.y);
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
 }
 
 // ---------------- graphics quality (5 presets + auto + dynamic res) ----------------
 let activePreset = null;
+let worldSignature = null;
+
+function worldSettings() {
+  const preset = activePreset?.preset || PRESETS.medium;
+  return { ...settings, __preset: preset };
+}
+
+function qualitySignature() {
+  const preset = activePreset?.preset || PRESETS.medium;
+  return [activePreset?.key, preset.textureSize, preset.accentLights, settings.shadows !== false,
+    settings.particles !== false, settings.ambientOcclusion !== false, settings.ibl !== false].join('|');
+}
+
+function buildWorldForMap() {
+  if (!G.map) return;
+  if (G.world) { G.world.dispose(); G.world = null; }
+  G.world = buildWorld(scene, G.map, worldSettings(), renderer);
+  worldSignature = qualitySignature();
+}
+
+// changing quality rebuilds the visual world (texture budget, shadow map,
+// light count, post processing) without touching the match simulation
+function rebuildWorldForQuality() {
+  if (!G.map || !G.world) return;
+  if (qualitySignature() === worldSignature) return;
+  buildWorldForMap();
+}
+
+function renderFrame() {
+  if (postfx.enabled) postfx.render(scene, camera);
+  else renderer.render(scene, camera);
+}
 
 function applyGraphics() {
   const { key, preset, auto } = resolvePreset(settings, caps);
@@ -105,6 +146,20 @@ function applyGraphics() {
   const fpsEl = document.getElementById('fps-counter');
   if (fpsEl) fpsEl.classList.toggle('hidden', !settings.showFps);
   if (G.effects) G.effects.setQuality(settings.particles === false || battery ? 0 : preset.particles);
+  // post processing: HDR bloom + ACES tone mapping (real, preset gated)
+  const useBloom = preset.bloom === true && settings.bloom !== false && !battery;
+  // Ultra ships its own filmic grade; lower tiers keep the neutral one.
+  const exposure = settings.exposure ?? preset.exposure ?? 1;
+  postfx.configure({
+    bloom: useBloom,
+    bloomStrength: (preset.bloomStrength ?? 0.45) * (settings.bloomScale ?? 1),
+    exposure,
+    vignette: settings.vignette === false ? 0 : (preset.vignette ?? 0.26),
+  });
+  postfx.setSamples(preset.antialias ? 4 : 0);
+  renderer.toneMapping = useBloom ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = exposure;
+  rebuildWorldForQuality();
   document.documentElement.dataset.quality = auto ? `auto:${key}` : key;
   ui?.showDetectedHardware?.(caps);
 }
@@ -233,8 +288,8 @@ net.on('matchStart', (m) => {
   G.mode = m.mode; G.yourId = m.yourId; G.team = m.team;
   G.ffa = m.mode === 'ffa';
   G.map = getMap(m.map);
-  if (G.world) scene.remove(G.world.group);
-  G.world = buildWorld(scene, G.map, settings);
+  buildWorldForMap();
+  if (G.effects) G.effects.dispose();
   G.effects = new Effects(scene, settings);
   G.effects.setQuality(settings.particles === false || settings.battery ? 0 : (activePreset?.preset.particles ?? 1));
   // player
@@ -245,10 +300,20 @@ net.on('matchStart', (m) => {
   G.player.onLand = (v) => audio.land();
   G.player.onSlide = () => audio.slide();
   // weapon rig
-  if (G.weaponRig) scene.remove(G.weaponRig);
+  if (G.weaponRig) { camera.remove(G.weaponRig); }
   G.weaponRig = new THREE.Group();
   camera.add(G.weaponRig);
   scene.add(camera);
+  // A soft lamp riding with the camera: the first-person weapon always reads,
+  // even when the player faces away from the sun and the wall behind is dark.
+  if (!G.viewLight) {
+    G.viewLight = new THREE.DirectionalLight(0xfff0da, 0.6);
+    G.viewLight.position.set(0.6, 1.0, 0.8);
+    G.viewLight.target.position.set(0, 0, -1);
+    G.viewLight.castShadow = false;
+    camera.add(G.viewLight);
+    camera.add(G.viewLight.target);
+  }
   G.muzzle = buildMuzzleFlash();
   G.weaponRig.add(G.muzzle);
   G.animator = new Animator(G.weaponRig, (ev) => {
@@ -290,12 +355,15 @@ function equipWeaponModel(slot, instant = false) {
   }
   const skinColor = weapon.skinColors[net.profile.loadout.skin % weapon.skinColors.length];
   const model = buildWeaponModel(weapon.id, skinColor);
+  // measure the model so the muzzle flash sits on the real barrel tip
+  model.updateMatrixWorld(true);
+  const bounds = new THREE.Box3().setFromObject(model);
   G.weaponRig.add(model);
   G.animator.setWeapon(weapon);
   if (G.player) G.player.adsZoom = weapon.adsZoom;
   if (!instant) G.animator.play('equip');
-  // muzzle position per weapon length
-  G.muzzle.position.set(0, 0.02, weapon.id === 'longbow' ? -0.72 : weapon.id === 'knife' ? -0.35 : -0.5);
+  G.muzzle.position.set(0, bounds.max.y - 0.012, bounds.min.z + 0.015);
+  G.muzzle.scale.setScalar(weapon.melee ? 0.4 : 1);
   updateHUDWeapon();
 }
 
@@ -304,22 +372,54 @@ function updateHUDWeapon() {
   const weapon = getWeapon(s.weapon);
   hud.setWeapon(weapon.name, s.mag, s.reserve,
     Object.entries(G.slots).map(([slot, v]) => ({ slot, label: v.label, name: getWeapon(v.weapon).name })),
-    G.activeSlot);
+    G.activeSlot, weapon.magSize);
+}
+
+// Every rig in the scene belongs to a player the server is actually
+// simulating. Practice bots are marked so nobody mistakes them for humans.
+function nameColorFor(p) {
+  if (p.isBot) return '#9fb4c9';
+  return p.team === G.team && !G.ffa ? '#7dd87d' : '#ff9aa5';
+}
+function labelFor(p) {
+  return p.isBot ? `${p.name} [bot]` : p.name;
 }
 
 net.on('roster', (m) => {
   for (const p of m.players) {
     if (p.id === G.yourId) continue;
     if (!G.rigs.has(p.id)) {
-      const rig = new CharacterRig(0x3a6ea5, 0xd8d8d8, p.team);
-      rig.setName(p.name, p.team === G.team && !G.ffa ? '#7dd87d' : '#ff9aa5');
+      const rig = new CharacterRig(0x3a6ea5, 0xd8d8d8, p.team, { isBot: p.isBot });
+      rig.setName(labelFor(p), nameColorFor(p));
       scene.add(rig.group);
       G.rigs.set(p.id, rig);
     }
   }
 });
 
-net.on('authOk', (m) => { devtools.setAuthorized(!!m.dev); });
+net.on('authOk', (m) => {
+  devtools.setAuthorized(!!m.dev);
+  consumeInviteLink();
+});
+
+// Invite links: /?join=CODE opens that private match, /?party=CODE joins a party.
+// The code is consumed once and stripped from the URL so a reload does not
+// re-join. If joining fails the server replies with an error toast.
+function consumeInviteLink() {
+  let params;
+  try { params = new URLSearchParams(location.search); } catch { return; }
+  const join = (params.get('join') || '').trim().toUpperCase();
+  const party = (params.get('party') || '').trim().toUpperCase();
+  if (!join && !party) return;
+  try { history.replaceState({}, '', location.pathname); } catch { /* file: or sandboxed */ }
+  if (join) {
+    net.send({ t: 'joinPrivate', code: join });
+    ui.toast(`Joining match ${join}…`);
+  } else {
+    net.send({ t: 'partyJoin', code: party });
+    ui.toast(`Joining party ${party}…`);
+  }
+}
 net.on('devMetrics', (m) => { devtools.serverMetrics = m; });
 net.on('state', (m) => {
   G.lastSnapshot = m;
@@ -340,10 +440,13 @@ net.on('state', (m) => {
     }
     let rig = G.rigs.get(p.id);
     if (!rig) {
-      rig = new CharacterRig(p.avatar?.color ?? 0x3a6ea5, p.avatar?.accent ?? 0xd8d8d8, p.team);
-      rig.setName(p.name, p.team === G.team && !G.ffa ? '#7dd87d' : '#ff9aa5');
+      rig = new CharacterRig(p.avatar?.color ?? 0x3a6ea5, p.avatar?.accent ?? 0xd8d8d8, p.team, { isBot: p.isBot });
+      rig.setName(labelFor(p), nameColorFor(p));
       scene.add(rig.group);
       G.rigs.set(p.id, rig);
+    } else if (p.isBot !== rig.isBot) {
+      rig.isBot = !!p.isBot;
+      rig.setName(labelFor(p), nameColorFor(p));
     }
     // interpolate toward snapshot
     rig.target = p;
@@ -375,10 +478,13 @@ net.on('matchEnd', (m) => {
   document.exitPointerLock?.();
   const me = m.results.find(r => r.id === G.yourId);
   const won = me?.won;
-  ui.$('me-title').textContent = m.practice ? 'PRACTICE COMPLETE' : won ? 'VICTORY' : 'DEFEAT';
+  const practiceLabel = m.unranked ? 'UNRANKED MATCH' : 'PRACTICE COMPLETE';
+  ui.$('me-title').textContent = m.practice ? (won ? `${practiceLabel} — WIN` : `${practiceLabel} — LOSS`) : won ? 'VICTORY' : 'DEFEAT';
   ui.$('me-title').style.color = won ? 'var(--good)' : 'var(--danger)';
   ui.$('me-score').textContent = `Final score ${m.score.A} — ${m.score.B}`;
-  ui.$('me-rewards').textContent = m.practice ? 'Practice — no rewards' : `+${me?.xp || 0} XP • +${me?.credits || 0} ◈`;
+  ui.$('me-rewards').textContent = m.practice
+    ? (m.unranked ? `Unranked vs bots (${m.difficulty || 'veteran'}) — no rewards, no stats` : 'Practice — no rewards')
+    : `+${me?.xp || 0} XP • +${me?.credits || 0} ◈`;
   ui.$('me-table').innerHTML = `<tr><th>Player</th><th>K</th><th>D</th></tr>` +
     m.results.sort((a, b) => b.kills - a.kills).map(r =>
       `<tr${r.id === G.yourId ? ' style="color:var(--accent2);font-weight:700"' : ''}><td>${r.name}${r.isBot ? ' (bot)' : ''}</td><td>${r.kills}</td><td>${r.deaths}</td></tr>`).join('');
@@ -437,6 +543,21 @@ function startReload() {
   setTimeout(() => { G.reloading = false; hud.setReloading(false); }, w.reloadTime * 1000);
 }
 
+// surface normal of the box face a shot landed on (for impact decals)
+function hitNormal(box, point) {
+  const n = new THREE.Vector3();
+  if (!box) return n.set(0, 1, 0);
+  const dx = (box.w / 2) - Math.abs(point.x - box.x);
+  const dyTop = (box.y + box.h) - point.y;
+  const dyBottom = point.y - box.y;
+  const dz = (box.d / 2) - Math.abs(point.z - box.z);
+  const min = Math.min(dx, dz, Math.min(dyTop, dyBottom));
+  if (min === dx) n.set(Math.sign(point.x - box.x), 0, 0);
+  else if (min === dz) n.set(0, 0, Math.sign(point.z - box.z));
+  else n.set(0, dyTop < dyBottom ? 1 : -1, 0);
+  return n;
+}
+
 // ---------------- combat (client prediction + server authority) ----------------
 function tryFire(dt) {
   if (!input.fire || !G.alive || G.reloading || G.paused) return;
@@ -463,8 +584,17 @@ function tryFire(dt) {
   // tracer endpoint (local raycast for visuals only)
   const hit = raycastWorld(origin, dir, G.map.boxes, weapon.range);
   const end = hit ? origin.clone().add(dir.clone().multiplyScalar(hit.dist)) : origin.clone().add(dir.clone().multiplyScalar(weapon.range));
-  G.effects.tracer(origin.clone().add(dir.clone().multiplyScalar(0.5)), end);
-  if (hit) G.effects.impact(end);
+  G.effects.tracer(G.muzzle ? G.muzzle.getWorldPosition(new THREE.Vector3()) : origin.clone().add(dir.clone().multiplyScalar(0.5)), end);
+  if (hit) {
+    const n = hitNormal(hit.box, end);
+    const impactColor = hit.box.t === 'metal' || hit.box.t === 'container' ? 0xfff0b0 : 0xffb060;
+    G.effects.impact(end, impactColor, n);
+  }
+  if (!weapon.melee && G.muzzle) {
+    const muzzlePos = G.muzzle.getWorldPosition(new THREE.Vector3());
+    G.effects.muzzleSmoke(muzzlePos, dir.clone().multiplyScalar(-1));
+    G.effects.shell(muzzlePos.clone().add(new THREE.Vector3(0.05, -0.02, 0.08)), dir);
+  }
 
   // feedback
   audio.shoot(weapon.id);
@@ -544,22 +674,23 @@ function loop() {
       rig.group.position.z = THREE.MathUtils.damp(rig.group.position.z, t.pos.z, 12, dt);
       rig.update(dt, { pos: rig.group.position, yaw: t.yaw, pitch: t.pitch, vel: t.vel, alive: t.alive, crouch: false });
     }
+    if (G.world) G.world.update(dt, G.player ? G.player.pos : null);
     G.effects.update(dt);
     hud.update(dt);
     devtools.update(dt, {
       player: G.player, animator: G.animator,
       extra: `room ${G.mode} • map ${G.map.id} • alive ${G.alive}`,
     });
-    renderer.render(scene, camera);
+    renderFrame();
   } else if (G.state === 'playing' && G.paused) {
     // paused mid-match: hold the last frame, no simulation, no menu previews
-    renderer.render(scene, camera);
+    renderFrame();
   } else {
-    // menu previews
+    // menu previews (weapon showcase only — no player stand-ins)
+    if (G.world) G.world.update(dt, null);
     ui.renderPreview(dt);
-    ui.renderAvatar(dt);
     devtools.update(dt, {});
-    renderer.render(scene, camera);
+    renderFrame();
   }
 }
 loop();
@@ -748,7 +879,29 @@ function registerServiceWorker() {
   // Native shells (Android/iOS) bundle the client inside the app, so a service
   // worker would only risk serving stale assets after an app update.
   if (window.fraglineConfig && window.fraglineConfig.native) return;
-  navigator.serviceWorker.register('/sw.js').catch((err) => {
+
+  // A new worker taking control means new code is on disk. Reload so the
+  // running page uses it — but never in the middle of a match.
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    // A first install claims the page immediately; that page was served from
+    // the network, so there is nothing stale to reload away from.
+    if (reloading || !hadController) return;
+    if (G.state === 'playing') {
+      ui.toast?.('Update ready — it applies after this match');
+      return;
+    }
+    reloading = true;
+    location.reload();
+  });
+
+  navigator.serviceWorker.register('/sw.js').then((reg) => {
+    // force a check for a new worker on every load
+    reg.update?.().catch(() => {});
+    if (reg.waiting) reg.waiting.postMessage('skip-waiting');
+    if (!hadController) return; // first install: nothing to reload for
+  }).catch((err) => {
     console.warn('[fragline] service worker unavailable:', err.message);
   });
 }

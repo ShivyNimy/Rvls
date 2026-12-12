@@ -1,6 +1,6 @@
 {
   "name": "fragline",
-  "version": "1.1.0",
+  "version": "1.2.5",
   "description": "FRAGLINE \u2014 browser-based competitive FPS with an authoritative Node server",
   "main": "index.js",
   "scripts": {
@@ -37,6 +37,7 @@
   },
   "type": "module",
   "devDependencies": {
-    "jsdom": "^31.2.0"
+    "jsdom": "^31.2.0",
+    "postject": "^1.0.0-alpha.6"
   }
 }

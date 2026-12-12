@@ -3,6 +3,104 @@
 Anything here is a real, current limitation. If a line is missing, the
 corresponding claim was verified (see `docs/TESTING_REPORT.md`).
 
+## First-person arms and field of view (1.2.1)
+
+1. **The hands have been seen only through the offline renderer.** The gloved
+   hands, the cuff and the new hip presentation pose are checked numerically
+   (every weapon has hands that overlap the weapon and are hand-sized — see the
+   `graphics2` suite) and visually through a software rasteriser that projects
+   the real view-model meshes through the same 90° horizontal field of view
+   (`docs/images/firstperson-preview.png`). That catches framing and proportion
+   errors, not how the lighting and smooth skinning feel in motion.
+2. **The hands do not animate independently.** They are rigid children of the
+   weapon model, so they follow recoil, reloads and sprints with it. There is no
+   separate left-hand IK that reaches for the magazine during a reload.
+3. **The field-of-view change alters the feel of the game.** FOV 90 is now a
+   horizontal angle (~59° vertical on 16:9) rather than 90° vertical; the
+   default was effectively a 121° horizontal fisheye before. Players who had
+   tuned their FOV to compensate should set it again.
+
+## The Windows single-file executable
+
+1. **It has never been executed on Windows.** This build host runs Linux and has
+   no Windows machine and no Wine, so `dist/FRAGLINE-1.2.0-windows-x64.exe` is
+   verified structurally instead: valid x64 PE32+ image, `NODE_SEA_BLOB`
+   resource byte-identical to the generated blob, embedded payload decompressed
+   and checked file by file, and the *same* build path was executed on Linux
+   where the single-file binary started the server and played a full match.
+   A first run on real Windows is still required.
+2. **It is unsigned.** Windows SmartScreen will show "Windows protected your
+   PC" the first time (More info → Run anyway). Signing needs a code-signing
+   certificate, which this environment does not have.
+3. **First launch unpacks ~2.5 MiB.** The payload is written to
+   `%LOCALAPPDATA%\FRAGLINE\app\<version>` once per version; later launches
+   reuse it. Player data lives beside it in `%LOCALAPPDATA%\FRAGLINE\data`.
+4. **The exe is a server, so a console window stays open.** It prints the URL
+   and serves the game; closing the window stops the server. Use
+   `FRAGLINE.exe --no-window` if you want to keep it running from a script.
+
+## Updates and caching
+
+1. **App code is fetched from the network on every load.** The service worker
+   (`fragline-v1.2.0`) now uses network-first for HTML/JS/CSS and only falls back
+   to the cache when the network fails (icons and the web manifest stay
+   cache-first). A reload during a live match is deferred until the match ends so
+   an update never interrupts a round; you get a toast instead.
+2. **A stale tab can survive until it reloads.** If a tab is left open across a
+   deploy it keeps running the old bundle until you reload or navigate — the
+   worker cannot swap code under a running page. `controllerchange`, `reg.update()`
+   on each load and a `skip-waiting` post make that reload automatic as soon as
+   you return to the menu.
+
+## Play with friends
+
+1. **Invites need an open socket.** Invites are delivered to a connected client
+   only; there is no push notification or offline inbox, so a friend who is not
+   online is reported as offline instead of being queued.
+2. **Invites are rate limited** to one every 1.5 s per player, to keep a spammy
+   client from filling another player's screen.
+3. **Share links carry the code in the query string** (`?join=CODE`,
+   `?party=CODE`). The code is consumed once and stripped from the URL, so a
+   reload does not rejoin. Anyone holding the link can join, exactly like the
+   code itself — share it the same way you would share the code.
+
+## Rendering (phase 22)
+
+1. **The new renderer has never been looked at on a screen.** This build
+   environment has no GPU and no browser, so bloom, IBL, PBR materials and
+   shadow behaviour are verified by code-path tests and shader inspection
+   (`graphics2` suite), not by eye. Textures and weapon silhouettes were
+   inspected offline (the weapon models through a small software rasteriser
+   written for the purpose), which catches proportion and UV errors but not
+   GPU shader behaviour. A first real session is still required.
+2. **Image-based lighting needs a GL context.** `buildEnvironment()` returns
+   `null` when PMREM is unavailable (WebGL1 fallback, headless tests); the
+   renderer then keeps the hemisphere and ambient lights, so nothing breaks but
+   metals lose their sky reflections.
+3. **Bloom is off below the High preset.** On Medium and lower the frame is
+   rendered straight to the canvas with ACES tone mapping. Enabling the toggle
+   on a low preset has no effect, by design — that is the preset, not a broken
+   switch.
+4. **Only one shadow-casting light.** The sun casts shadows; accent lights
+   (furnace, lanes, neon) do not, to keep the frame budget. Their glow still
+   lights geometry and emissive fixtures bloom.
+5. **Texture generation costs a one-time hitch.** Up to ~540 ms on Ultra (first
+   map of a session) and ~160 ms on High; later matches reuse the shared
+   texture cache (~25 ms). It happens on the match-start transition.
+6. **Surfaces are procedural, not scanned.** All maps are generated from
+   noise fields at load: original work, no third-party texture assets, but they
+   read as clean stylised materials rather than photogrammetry.
+7. **Weapon materials are shared per skin colour.** Changing skin rebuilds the
+   model from cached materials; there is no per-instance material animation
+   (e.g. animated wear or heat glow on the barrel).
+8. **No background texture streaming.** Surfaces are generated eagerly the
+   first time a material needs them and then cached for the session; there is no
+   progressive upload or async worker, so the first map of a session pays the
+   generation cost up front.
+9. **No screen-space reflections, no SSAO.** Ambient occlusion is baked into
+   vertex colours at build time; there is no per-frame SSAO pass, and
+   reflections come from the sky environment map only.
+
 ## Platform & packaging
 
 1. **No Electron/Tauri desktop shell.** Both need a ~100 MB prebuilt binary
@@ -99,3 +197,31 @@ corresponding claim was verified (see `docs/TESTING_REPORT.md`).
     boot-to-menu path is unverified at runtime.
 28. No live service-worker update swap, no `apt` upgrade of a real install, no
     app-store update flow, no multi-device sync test.
+
+## First-person arms (1.2.4)
+
+The hands and arms are built from primitives (boxes, cylinders, spheres) — no
+skeletal mesh, no animation of individual fingers. They read as gloved hands
+gripping the weapon at gameplay distance, but a close look shows the finger
+segments as separate blocks, and the support arm is a short sleeve stub rather
+than a full forearm. Judged only through the software rasteriser
+(`scripts/render-previews.mjs`): there is no GPU browser in the build
+environment, so the in-engine result has not been seen directly.
+
+## Graphics verification (1.2.5)
+
+The sky, the surface textures and the view model are rendered offline
+(`scripts/render-previews.mjs` → `sky-preview.png`, `materials-preview.png`,
+`firstperson-*.png`) and checked numerically by the `graphics2` suite. There is
+no GPU browser in the build environment, so **in-engine** appearance — tone
+mapping, bloom, soft shadow quality, the interaction of IBL with fog — has not
+been seen directly, only reasoned about from the presets. If a preset looks
+wrong on real hardware, the numbers in `client/src/graphics.js` are the place to
+change it, and the offline renders will not catch it.
+
+## Bots and match statistics (1.2.5)
+
+Bot matches are unranked by design: no wins, kills, XP or credits are recorded.
+That keeps the leaderboard honest, but it also means a player who only plays
+against bots makes no progression at all. Ranked progression requires matches
+with at least one other human.
