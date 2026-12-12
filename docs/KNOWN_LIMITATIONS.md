@@ -3,6 +3,25 @@
 Anything here is a real, current limitation. If a line is missing, the
 corresponding claim was verified (see `docs/TESTING_REPORT.md`).
 
+## The Windows single-file executable
+
+1. **It has never been executed on Windows.** This build host runs Linux and has
+   no Windows machine and no Wine, so `dist/FRAGLINE-1.2.0-windows-x64.exe` is
+   verified structurally instead: valid x64 PE32+ image, `NODE_SEA_BLOB`
+   resource byte-identical to the generated blob, embedded payload decompressed
+   and checked file by file, and the *same* build path was executed on Linux
+   where the single-file binary started the server and played a full match.
+   A first run on real Windows is still required.
+2. **It is unsigned.** Windows SmartScreen will show "Windows protected your
+   PC" the first time (More info → Run anyway). Signing needs a code-signing
+   certificate, which this environment does not have.
+3. **First launch unpacks ~2.5 MiB.** The payload is written to
+   `%LOCALAPPDATA%\FRAGLINE\app\<version>` once per version; later launches
+   reuse it. Player data lives beside it in `%LOCALAPPDATA%\FRAGLINE\data`.
+4. **The exe is a server, so a console window stays open.** It prints the URL
+   and serves the game; closing the window stops the server. Use
+   `FRAGLINE.exe --no-window` if you want to keep it running from a script.
+
 ## Updates and caching
 
 1. **App code is fetched from the network on every load.** The service worker

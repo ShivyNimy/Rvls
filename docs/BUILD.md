@@ -25,7 +25,36 @@ explicit list of what was *not* produced and why).
 | --- | --- |
 | `npm run package:icons` | PNG set, `.ico`, `.icns`, Android mipmaps |
 | `npm run package:linux` | `.deb`, `.tar.gz`, `.zip`, `AppDir/` |
-| `npm run package:windows` | `.zip` with `fragline.cmd` + `install.ps1` |
+| `### Windows single-file executable
+
+`scripts/build-windows.mjs --with-runtime <dir>` produces
+`dist/FRAGLINE-<version>-windows-x64.exe`: a copy of `node.exe` with the entire
+game injected by Node's SEA generator (`node --experimental-sea-config`) and
+`postject`. Double-clicking it unpacks the payload to
+`%LOCALAPPDATA%\FRAGLINE\app\<version>` on first run, starts the server and
+opens the app window. No Node install, no installer, no external files.
+
+```bash
+# any sample of a Windows node.exe works (zip from nodejs.org, or a wheel):
+pip download nodejs-wheel-binaries==22.20.0 --only-binary :all: --platform win_amd64 -d .cache/win
+unzip -o .cache/win/nodejs_wheel_binaries-*.whl 'nodejs_wheel/node.exe' -d .cache/win
+
+npm i --no-save postject                       # injection tool (build-time only)
+node scripts/build-windows.mjs --with-runtime .cache/win/nodejs_wheel
+node scripts/verify-exe.mjs                   # PE + payload inspection
+npm run package                               # uses .cache/win/node.exe automatically
+```
+
+Set `FRAGLINE_WIN_NODE_EXE` to point at any other `node.exe`. The build fails
+loudly if a required payload file is missing, and `scripts/verify-exe.mjs`
+proves the injected blob is byte-identical to the generated one — useful
+because a Windows binary cannot be executed on the Linux build host.
+
+**Signing.** The executable is unsigned, so Windows SmartScreen shows "Windows
+protected your PC" on first launch (More info → Run anyway). Code signing
+needs a certificate this build host does not have. See `docs/KNOWN_LIMITATIONS.md`.
+
+npm run package:windows` | `.zip` with `fragline.cmd` + `install.ps1` |
 | `npm run package:macos` | `FRAGLINE.app` + `.zip` |
 | `npm run package:mobile` | `mobile/www` for Capacitor |
 
@@ -35,8 +64,9 @@ explicit list of what was *not* produced and why).
 | --- | --- |
 | Linux package | `dpkg-deb`, `tar`, `zip` (all present on Debian/Ubuntu) |
 | AppImage | `appimagetool` — `dist/AppDir/` is the complete input |
-| Windows package | `zip`; a `node.exe` for a runtime-free build (`--with-runtime <dir>`) |
-| Windows `.exe` installer | NSIS or WiX, or `electron-builder` with a downloadable Electron binary |
+| Windows package | `zip` with `fragline.cmd` + `install.ps1`; `--with-runtime <dir>` bundles `node.exe` |
+| Windows single-file `.exe` | **built**: `node.exe` + the app injected with Node SEA (no installer toolchain) |
+| Windows `.exe` *installer* (setup wizard) | NSIS or WiX, or `electron-builder` with a downloadable Electron binary |
 | macOS bundle | nothing beyond Node (bundle is a directory tree) |
 | macOS signing | macOS + Apple Developer ID + `codesign`/`notarytool` |
 | Android APK/AAB | JDK 17+, Android SDK 35, then `mobile/android/gradlew` |

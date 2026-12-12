@@ -29,6 +29,7 @@ const archArg = process.argv.includes('--arch') ? process.argv[process.argv.inde
 const runtimeIdx = process.argv.indexOf('--with-runtime');
 const runtimeDir = runtimeIdx > 0 ? process.argv[runtimeIdx + 1] : '';
 const TAG = `${VERSION}-windows-${archArg}`;
+let exeFailure = null;
 const STAGE = join(DIST, 'build', `FRAGLINE-${TAG}`);
 
 console.log(`\nFRAGLINE build ${VERSION} (windows/${archArg})`);
@@ -79,6 +80,9 @@ Windows
                  (or: powershell -ExecutionPolicy Bypass -File install.ps1)
   Uninstall:     powershell -ExecutionPolicy Bypass -File uninstall.ps1
                  keep player data with: uninstall.ps1 -KeepData
+
+  Single file:   FRAGLINE-${VERSION}-windows-${archArg}.exe (shipped next to this
+                 archive) — no Node install, no setup, just double-click.
 
   The installer copies the app to %LOCALAPPDATA%\\Programs\\FRAGLINE, adds a
   Start Menu shortcut and a Desktop shortcut, and registers a normal
@@ -233,7 +237,32 @@ if (have('zip')) {
   step('zip unavailable — package left unpacked in dist/build');
 }
 
-// 7. optional single-file .exe via a packaged runtime is documented, not faked
+// 7. single-file .exe — node.exe + the app injected with Node SEA
+let exeArtifact = null;
+if (runtimeBundled) {
+  try {
+    const { buildSeaExe } = await import('./lib/sea-exe.mjs');
+    const outFile = join(DIST, `FRAGLINE-${VERSION}-windows-${archArg}.exe`);
+    const r = buildSeaExe({
+      nodeExe: join(runtimeDir, 'node.exe'),
+      outFile,
+      tmpDir: join(DIST, 'build', 'sea'),
+      targetPlatform: 'windows',
+      log: (m) => step(m),
+    });
+    exeArtifact = {
+      file: r.relative, bytes: r.bytes, sha256: r.sha256,
+      method: 'Node SEA (single executable application)',
+      payloadBytes: r.payloadBytes, payloadFiles: r.payloadFiles,
+      signatureStripped: r.signatureStripped,
+    };
+    step(`built ${r.relative} (${(r.bytes / 1024 / 1024).toFixed(1)} MiB, self-contained)`);
+  } catch (err) {
+    step(`single-file .exe failed: ${err.message.split('\n')[0]}`);
+    exeFailure = err.message.split('\n')[0];
+  }
+}
+
 const report = {
   app: APP_INFO.name, version: VERSION, platform: 'windows', arch: archArg,
   builtAt: new Date().toISOString(),
@@ -241,12 +270,19 @@ const report = {
   installer: 'PowerShell (install.ps1)',
   compiledSetup: false,
   compiledSetupBlockedBy: 'NSIS/WiX toolchain is not installed and cannot be downloaded on this build host',
-  exeProduced: false,
-  exeNote: 'A single-file fragline.exe requires either a bundled node.exe + pkg/nexe or an Electron build; run scripts/build-windows.mjs --with-runtime <dir-with-node.exe> on a machine that has them.',
-  artifacts: existsSync(zipPath) ? [{
-    file: relative(ROOT, zipPath), bytes: statSync(zipPath).size,
-    sha256: createHash('sha256').update(readFileSync(zipPath)).digest('hex'),
-  }] : [],
+  exeProduced: !!exeArtifact,
+  exeMethod: exeArtifact ? exeArtifact.method : null,
+  exeNote: exeArtifact
+    ? 'Single file: node.exe with the app payload injected by Node SEA. Unpacked to the user data directory on first run; needs no Node install.'
+    : 'Pass --with-runtime <dir-with-node.exe> to also build the single-file executable.',
+  exeFailure: exeFailure || null,
+  artifacts: [
+    ...(existsSync(zipPath) ? [{
+      file: relative(ROOT, zipPath), bytes: statSync(zipPath).size,
+      sha256: createHash('sha256').update(readFileSync(zipPath)).digest('hex'),
+    }] : []),
+    ...(exeArtifact ? [exeArtifact] : []),
+  ],
   log,
 };
 writeFileSync(join(DIST, `build-report-windows-${archArg}.json`), JSON.stringify(report, null, 2));

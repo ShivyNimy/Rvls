@@ -19,13 +19,21 @@ const want = (name) => !onlyArg || onlyArg.includes(name);
 const steps = [
   { name: 'icons', script: 'desktop/scripts/make-icons.mjs', label: 'icon set (PNG/ICO/ICNS/Android mipmaps)' },
   { name: 'linux', script: 'scripts/build-linux.mjs', label: 'Linux .deb + portable archives + AppDir' },
-  { name: 'windows', script: 'scripts/build-windows.mjs', label: 'Windows package + PowerShell installer' },
+  { name: 'windows', script: 'scripts/build-windows.mjs', label: 'Windows package, single-file .exe + PowerShell installer' },
   { name: 'macos', script: 'scripts/build-macos.mjs', label: 'macOS .app bundle' },
   { name: 'mobile', script: 'scripts/build-mobile.mjs', label: 'mobile web bundle (Capacitor www)' },
 ];
 
 console.log(`\nFRAGLINE ${APP_INFO.version} — packaging\n${'='.repeat(46)}`);
 if (!existsSync('dist')) mkdirSync('dist', { recursive: true });
+
+// A Windows node.exe lets the Windows step also emit the self-contained
+// FRAGLINE.exe (Node SEA). Supplied via FRAGLINE_WIN_NODE_EXE or the build
+// cache; without it the step still produces the portable package.
+const winNodeExe = process.env.FRAGLINE_WIN_NODE_EXE
+  || ['.cache/win/nodejs_wheel/node.exe', '.cache/win/node.exe'].find((p) => existsSync(p))
+  || null;
+if (winNodeExe) console.log(`\nwindows runtime: ${winNodeExe}`);
 
 const results = [];
 for (const step of steps) {
@@ -36,7 +44,10 @@ for (const step of steps) {
     continue;
   }
   console.log(`\n— ${step.label}`);
-  const run = spawnSync(process.execPath, [step.script], {
+  const extraArgs = step.name === 'windows' && winNodeExe
+    ? ['--with-runtime', winNodeExe.replace(/[\\/]node\.exe$/, '')]
+    : [];
+  const run = spawnSync(process.execPath, [step.script, ...extraArgs], {
     stdio: ['ignore', 'inherit', 'inherit'],
     env: process.env,
   });
@@ -49,7 +60,7 @@ for (const step of steps) {
 // what ended up in dist/
 const artifacts = existsSync('dist')
   ? readdirSync('dist')
-    .filter((f) => /\.(deb|tar\.gz|zip|AppImage)$/.test(f))
+    .filter((f) => /\.(deb|tar\.gz|zip|AppImage|exe)$/.test(f))
     .map((f) => ({ file: `dist/${f}`, bytes: statSync(join('dist', f)).size }))
   : [];
 
@@ -61,7 +72,7 @@ if (!artifacts.some((a) => a.file.endsWith('.AppImage'))) {
   advisories.push('No .AppImage: appimagetool is not installed. dist/AppDir/ is ready for it.');
 }
 if (!artifacts.some((a) => a.file.includes('windows') && a.file.endsWith('.exe'))) {
-  advisories.push('No Windows .exe: a compiled installer needs NSIS/WiX (unavailable) or a bundled node.exe.');
+  advisories.push('No Windows .exe: supply a Windows node.exe via FRAGLINE_WIN_NODE_EXE to build the single-file executable.');
 }
 if (!existsSync('mobile/android/app/build/outputs/apk')) {
   advisories.push('No Android APK/AAB: a JDK + Android SDK are required (see docs/BUILD.md).');

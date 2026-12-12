@@ -29,6 +29,12 @@
   an offline fallback) and reloads the page when a new worker takes over — unless
   you are mid-match, in which case it waits and tells you.
 
+* **A real Windows .exe.** `FRAGLINE-1.2.0-windows-x64.exe` is a single 92 MiB
+  file: a genuine `node.exe` with the whole game injected by Node's SEA
+  generator. Double-click, no Node install, no setup wizard, no loose files —
+  it unpacks itself to `%LOCALAPPDATA%` on first run and opens the app window.
+  It is unsigned, so SmartScreen will ask once.
+
 Version 1.2.0; protocol and save data are unchanged.
 
 ## Previous release — 1.1.0 (renderer rewrite, phase 22)

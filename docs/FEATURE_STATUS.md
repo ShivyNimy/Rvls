@@ -6,7 +6,7 @@ Statuses: **NOT STARTED** · **IN DEVELOPMENT** · **IMPLEMENTED** · **TESTING*
 > **Verification method.** "VERIFIED" means an automated test in `test/`
 > exercises the behaviour and passes. Suites: `static`, `physics`, `maps`,
 > `client-ui`, `platform`, `e2e`, `voting`, `private`, `friends`, `loadouts`,
-> `progression`, `matchflow`, `bots`, `graphics2`, `security`, `package`
+> `progression`, `matchflow`, `bots`, `graphics2`, `exe`, `security`, `package`
 > (`npm test`).
 >
 > **Known verification gap (important, unfaked):** no browser was available in
@@ -216,7 +216,8 @@ Statuses: **NOT STARTED** · **IN DEVELOPMENT** · **IMPLEMENTED** · **TESTING*
 | AppImage | PREPARED | `dist/AppDir/` complete; `appimagetool` unavailable |
 | RPM / Flatpak | PREPARED | spec and manifest committed; `rpmbuild`/`flatpak-builder` unavailable |
 | Windows package (zip, `install.ps1`, shortcuts, uninstall entry, CRLF) | BUILT-UNVERIFIED | produced; never run on Windows |
-| Windows `.exe` installer | NOT BUILT | no NSIS/WiX; `--with-runtime` supports a bundled `node.exe` |
+| Windows single-file `.exe` (Node SEA) | BUILT-UNVERIFIED | `dist/FRAGLINE-1.2.0-windows-x64.exe`, 92 MiB, self-contained; PE + embedded payload verified by `scripts/verify-exe.mjs` and the `exe` suite; not executed on Windows |
+| Windows `.exe` *setup wizard* | NOT BUILT | needs NSIS/WiX; the portable `.zip` ships a PowerShell installer instead |
 | macOS `.app` bundle (Info.plist, icns, payload) | BUILT-UNVERIFIED | bundle + plist validated; unsigned; never run on macOS |
 | macOS signing / notarisation | NOT STARTED | needs Apple Developer ID + macOS toolchain (documented) |
 | Android project (manifest, orientation, splash, icons, network policy) | PREPARED | generated with Capacitor, configured, assets synced; no JDK/SDK → no APK/AAB |
