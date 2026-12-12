@@ -1,6 +1,25 @@
 # FRAGLINE — updates
 
-## Release notes — 1.2.1
+## Release notes — 1.2.2
+
+* **Fixed: "Account not found. Create one first." when creating an account.**
+  The Create Account tab sent the same sign-in message as the Sign In tab, so
+  the server only ever tried to *log in* — a brand-new name could never be
+  registered, and the button appeared to do nothing but fail. There is now a
+  real `register` path: it validates the username (3–16 letters, numbers, `_`)
+  and the password (4+ characters), refuses to take over an existing name, and
+  signs you straight in. Guests created with the Guest tab are untouched and
+  still refuse password sign-in (so nobody can claim one).
+* **No more dead end.** If you try to sign in with a name that does not exist,
+  the form moves itself to Create Account, keeps what you typed, and tells you
+  to pick a password. A wrong password on a real account stays on Sign In.
+* The button and hint text now follow the selected tab ("Enter FRAGLINE" /
+  "Create Account" / "Play as Guest"), so the form never looks like it does one
+  thing while doing another.
+
+Version 1.2.2; protocol and save data are unchanged.
+
+## Previous release — 1.2.1
 
 * **The weapon no longer floats.** Every weapon now has gloved hands: the
   strong hand wraps the pistol grip, the support hand holds the fore-end (or

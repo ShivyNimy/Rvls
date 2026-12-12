@@ -6,7 +6,7 @@
 // ============================================================
 
 export const APP_NAME = 'FRAGLINE';
-export const APP_VERSION = '1.2.1';
+export const APP_VERSION = '1.2.2';
 export const PROTOCOL_VERSION = 1;           // bump when client/server messages change incompatibly
 export const MIN_CLIENT_VERSION = '1.1.0';   // older clients are warned, not blocked
 export const DATA_VERSION = 2;               // db.json schema version
@@ -14,6 +14,14 @@ export const DATA_VERSION = 2;               // db.json schema version
 export const RELEASE_CHANNEL = 'stable';
 
 export const RELEASE_NOTES = [
+  {
+    version: '1.2.2',
+    date: '2026-12-12',
+    highlights: [
+      'Creating an account actually works — "Create Account" registers a password-protected account instead of trying to sign in',
+      'If a sign-in says the account does not exist, the form switches to Create Account and keeps your username',
+    ],
+  },
   {
     version: '1.2.1',
     date: '2026-12-12',

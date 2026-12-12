@@ -663,6 +663,12 @@ wss.on('connection', (ws) => {
       session.user = r.user;
       return send(ws, { t: 'authOk', profile: DB.publicProfile(r.user), challenges: PROG.challengeSummary(r.user), achievements: PROG.achievementSummary(r.user), dev: DEV_USERS.has(r.user.username.toLowerCase()) });
     }
+    if (t === 'register') {
+      const r = DB.registerUser(msg.username, msg.password);
+      if (r.error) return send(ws, { t: 'error', msg: r.error });
+      session.user = r.user;
+      return send(ws, { t: 'authOk', created: true, profile: DB.publicProfile(r.user), challenges: PROG.challengeSummary(r.user), achievements: PROG.achievementSummary(r.user), dev: DEV_USERS.has(r.user.username.toLowerCase()) });
+    }
     if (t === 'guest') {
       const r = DB.guestLogin(msg.username);
       if (r.error) return send(ws, { t: 'error', msg: r.error });

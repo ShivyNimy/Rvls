@@ -101,6 +101,48 @@ dup.ws.send(JSON.stringify({ t: 'auth', username: p, password: 'hijack' }));
 await sleep(300);
 check('password login on guest account is refused', !!dup.msgs.find(m => m.t === 'error'));
 
+// 7b. creating an account really creates a password-protected account
+const reg = await client();
+const regName = 'Signup' + process.pid;
+reg.ws.send(JSON.stringify({ t: 'register', username: regName, password: 'hunter2' }));
+const regOk = await on(reg, 'authOk');
+check('register creates the account and signs in', !!regOk && regOk.created === true);
+check('register returns a profile for the new account', !!regOk && regOk.profile.username === regName);
+reg.ws.close();
+
+const signIn = await client();
+signIn.ws.send(JSON.stringify({ t: 'auth', username: regName, password: 'hunter2' }));
+check('the new account can sign in with its password', !!(await on(signIn, 'authOk')));
+signIn.ws.close();
+
+const wrongPass = await client();
+wrongPass.ws.send(JSON.stringify({ t: 'auth', username: regName, password: 'nope' }));
+const wrongMsg = await on(wrongPass, 'error');
+check('wrong password is rejected', !!wrongMsg && /wrong password/i.test(wrongMsg.msg));
+wrongPass.ws.close();
+
+const dupReg = await client();
+dupReg.ws.send(JSON.stringify({ t: 'register', username: regName, password: 'other' }));
+const dupMsg = await on(dupReg, 'error');
+check('register cannot take over an existing account', !!dupMsg && !dupReg.msgs.some(m => m.t === 'authOk'));
+dupReg.ws.close();
+
+const stillOriginal = await client();
+stillOriginal.ws.send(JSON.stringify({ t: 'auth', username: regName, password: 'hunter2' }));
+check('the original password still works after the takeover attempt', !!(await on(stillOriginal, 'authOk')));
+stillOriginal.ws.close();
+
+const badReg = await client();
+badReg.ws.send(JSON.stringify({ t: 'register', username: 'ab', password: 'hunter2' }));
+check('register rejects a too-short username', !!(await on(badReg, 'error')));
+badReg.ws.close();
+
+const shortPass = await client();
+shortPass.ws.send(JSON.stringify({ t: 'register', username: 'Short' + process.pid, password: 'ab' }));
+const shortMsg = await on(shortPass, 'error');
+check('register rejects a too-short password', !!shortMsg && /password/i.test(shortMsg.msg));
+shortPass.ws.close();
+
 // 8. speed hack: teleport inputs are ignored
 const fast = await client();
 fast.ws.send(JSON.stringify({ t: 'guest', username: 'Fast' + process.pid }));

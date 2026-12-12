@@ -198,6 +198,68 @@ check('vote overlay hidden after start', window.document.getElementById('map-vot
 net.emit('error', { msg: 'Party not found' });
 check('errors surface to the player', window.document.body.textContent.includes('Party not found'));
 
+// --- account creation: the Create Account tab must actually register ---
+const usernameField = window.document.getElementById('login-user');
+const passField = window.document.getElementById('login-pass');
+const loginBtn = window.document.getElementById('login-btn');
+
+net.sent.length = 0;
+window.document.getElementById('tab-login').click();
+check('sign-in mode labels the button', loginBtn.textContent === 'Enter FRAGLINE');
+check('sign-in hides nothing of the password field', passField.style.display !== 'none');
+usernameField.value = 'NewPlayer';
+passField.value = 'hunter2';
+loginBtn.click();
+check('signing in sends an auth request', net.sent.some(m => m.t === 'auth' && m.username === 'NewPlayer'));
+
+net.sent.length = 0;
+window.document.getElementById('tab-register').click();
+check('create-account mode relabels the button', loginBtn.textContent === 'Create Account');
+check('create-account explains itself',
+  window.document.getElementById('login-hint').textContent.toLowerCase().includes('password'));
+loginBtn.click();
+check('creating an account sends a register request', net.sent.some(m => m.t === 'register' && m.username === 'NewPlayer' && m.password === 'hunter2'));
+check('creating an account does not send a plain auth request', !net.sent.some(m => m.t === 'auth'));
+
+net.sent.length = 0;
+passField.value = 'ab';
+loginBtn.click();
+check('a too-short password is caught before sending', net.sent.length === 0);
+check('a too-short password explains itself',
+  window.document.getElementById('login-error').textContent.toLowerCase().includes('password'));
+
+net.sent.length = 0;
+passField.value = 'hunter2';
+usernameField.value = 'a';
+loginBtn.click();
+check('a too-short username is caught before sending', net.sent.length === 0);
+
+// the "Account not found" dead end now moves the player to Create Account
+window.document.getElementById('tab-login').click();
+usernameField.value = 'TypoUser';
+passField.value = 'hunter2';
+net.emit('error', { msg: 'Account not found. Create one first.' });
+check('"account not found" switches to the create-account tab',
+  window.document.getElementById('tab-register').classList.contains('active'));
+check('the button follows the automatic switch', loginBtn.textContent === 'Create Account');
+check('the username is kept after the switch', usernameField.value === 'TypoUser');
+check('the player is told what to do',
+  /no account/i.test(window.document.getElementById('login-error').textContent));
+
+// a wrong password must NOT flip tabs — that account exists
+window.document.getElementById('tab-login').click();
+net.emit('error', { msg: 'Wrong password' });
+check('a wrong password keeps you on sign in',
+  window.document.getElementById('tab-login').classList.contains('active'));
+
+// guest mode
+window.document.getElementById('tab-guest').click();
+net.sent.length = 0;
+check('guest mode hides the password field', passField.style.display === 'none');
+loginBtn.click();
+check('guest mode sends a guest request', net.sent.some(m => m.t === 'guest'));
+window.document.getElementById('tab-login').click();
+
 // --- friends ---
 ui.showPage('friends');
 check('friends list rendered', window.document.getElementById('friend-list').innerHTML.includes('Buddy'));

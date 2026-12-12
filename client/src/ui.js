@@ -71,16 +71,15 @@ export class UI {
   init() {
     // ---- login ----
     const tabs = { login: 'tab-login', register: 'tab-register', guest: 'tab-guest' };
+    this.loginTabs = tabs;
     for (const [mode, id] of Object.entries(tabs)) {
       this.$(id).onclick = () => {
-        this.loginMode = mode;
-        for (const el of Object.values(tabs)) this.$(el).classList.remove('active');
-        this.$(id).classList.add('active');
-        this.$('login-pass').style.display = mode === 'guest' ? 'none' : 'block';
+        this.setLoginMode(mode);
         this.audio.uiClick();
       };
     }
     this.$('login-btn').onclick = () => this.doLogin();
+    this.setLoginMode('login');
     this.$('login-pass').addEventListener('keydown', e => { if (e.key === 'Enter') this.doLogin(); });
     this.$('login-user').addEventListener('keydown', e => { if (e.key === 'Enter') this.doLogin(); });
 
@@ -170,7 +169,11 @@ export class UI {
     });
     this.net.on('stats', (m) => { this.challenges = m.challenges; this.achievements = m.achievements; this.renderStats(); });
     this.net.on('leaderboard', (m) => this.renderLeaderboard(m.entries));
-    this.net.on('error', (m) => { this.toast(m.msg); this.$('login-error').textContent = m.msg; });
+    this.net.on('error', (m) => {
+      this.toast(m.msg);
+      this.$('login-error').textContent = m.msg;
+      this.onLoginError(m.msg);
+    });
     this.net.on('toast', (m) => this.toast(m.msg));
     this.net.on('privateRoom', (m) => {
       this.privateCode = m.code;
@@ -183,14 +186,56 @@ export class UI {
     this.net.on('matchStart', () => this.cb.onEnterGame());
   }
 
+  // Switch between Sign In / Create Account / Guest, keeping the form honest:
+  // each mode says what it does and the button changes label with it.
+  setLoginMode(mode) {
+    this.loginMode = mode;
+    const tabs = this.loginTabs || { login: 'tab-login', register: 'tab-register', guest: 'tab-guest' };
+    for (const [m, id] of Object.entries(tabs)) this.$(id).classList.toggle('active', m === mode);
+    this.$('login-pass').style.display = mode === 'guest' ? 'none' : 'block';
+    this.$('login-btn').textContent = mode === 'register' ? 'Create Account'
+      : mode === 'guest' ? 'Play as Guest'
+      : 'Enter FRAGLINE';
+    const hint = this.$('login-hint');
+    if (hint) {
+      hint.textContent = mode === 'register'
+        ? 'Pick any username and a password (4+ characters). Your progress is saved to it.'
+        : mode === 'guest'
+          ? 'Guest accounts are saved on this device — no password needed.'
+          : 'New here? Choose "Create Account" first — signing in only works for accounts that exist.';
+    }
+    this.$('login-error').textContent = '';
+  }
+
   doLogin() {
     const username = this.$('login-user').value.trim();
     const password = this.$('login-pass').value;
     this.$('login-error').textContent = '';
     if (!username) { this.$('login-error').textContent = 'Enter a username'; return; }
-    if (this.loginMode === 'guest') this.net.send({ t: 'guest', username });
-    else if (this.loginMode === 'register') this.net.send({ t: 'auth', username, password: password || 'fragline123' });
-    else this.net.send({ t: 'auth', username, password });
+    if (this.loginMode === 'guest') { this.net.send({ t: 'guest', username }); return; }
+    if (this.loginMode === 'register') {
+      if (!/^[a-zA-Z0-9_]{3,16}$/.test(username)) {
+        this.$('login-error').textContent = 'Username must be 3-16 letters, numbers or _';
+        return;
+      }
+      if (password.length < 4) { this.$('login-error').textContent = 'Password must be at least 4 characters'; return; }
+      this.net.send({ t: 'register', username, password });
+      return;
+    }
+    if (!password) { this.$('login-error').textContent = 'Enter your password, or use the Guest tab'; return; }
+    this.net.send({ t: 'auth', username, password });
+  }
+
+  // A failed sign-in for an unknown account is almost always someone who
+  // meant to register: put them on the Create Account tab instead of leaving
+  // them staring at "Account not found".
+  onLoginError(msg) {
+    if (this.loginMode !== 'login') return;
+    if (!/Account not found/i.test(msg || '')) return;
+    this.setLoginMode('register');
+    // the username stays exactly as typed — only the tab changes
+    this.$('login-error').textContent = 'No account with that name yet — pick a password and press Create Account.';
+    try { this.$('login-pass').focus(); } catch { /* ignore */ }
   }
 
   onLoggedIn() {
