@@ -199,6 +199,7 @@ Statuses: **NOT STARTED** · **IN DEVELOPMENT** · **IMPLEMENTED** · **TESTING*
 ## Security
 | Feature | Status | Evidence |
 |---|---|---|
+| Typing in text fields is never captured by game bindings | VERIFIED | `client-ui` suite: `r`/`1`/`2`/`F`/`Space` typed into the username field fire no action and are not prevented; focus releases held keys |
 | Account creation with a password | VERIFIED | `register` message → `DB.registerUser`; `security` suite (create, sign in, duplicate refused, validation) and `client-ui` (tab, payload, tab-switch recovery) |
 | scrypt password hashing, salted | VERIFIED | `server/db.js`; password login refused on guest accounts |
 | No client-trusted balances/results | VERIFIED | `security` suite |

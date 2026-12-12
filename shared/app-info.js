@@ -6,7 +6,7 @@
 // ============================================================
 
 export const APP_NAME = 'FRAGLINE';
-export const APP_VERSION = '1.2.2';
+export const APP_VERSION = '1.2.3';
 export const PROTOCOL_VERSION = 1;           // bump when client/server messages change incompatibly
 export const MIN_CLIENT_VERSION = '1.1.0';   // older clients are warned, not blocked
 export const DATA_VERSION = 2;               // db.json schema version
@@ -14,6 +14,14 @@ export const DATA_VERSION = 2;               // db.json schema version
 export const RELEASE_CHANNEL = 'stable';
 
 export const RELEASE_NOTES = [
+  {
+    version: '1.2.3',
+    date: '2026-12-12',
+    highlights: [
+      'Typing works again: the letter "r", the digits 1-3, F and Space were being swallowed by the weapon bindings while a text field had focus',
+      'Focusing a field also releases held movement keys, so you never walk away while typing',
+    ],
+  },
   {
     version: '1.2.2',
     date: '2026-12-12',

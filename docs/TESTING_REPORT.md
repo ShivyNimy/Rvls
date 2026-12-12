@@ -10,7 +10,7 @@ npm test
 PASS static · physics · maps · client-ui · platform · e2e · voting · private
 PASS friends · loadouts · progression · matchflow · bots · graphics2
 PASS exe · security · package
-ALL SUITES PASSED           17 suites · 725 checks · 0 failures · ~150 s
+ALL SUITES PASSED           17 suites · 734 checks · 0 failures · ~150 s
 ```
 
 Every check runs against real code: the real `index.html` in jsdom, the real
@@ -24,7 +24,7 @@ exists. Nothing below is a mock of a system that does not exist.
 | `static.mjs` | 8 | every import resolves, every export exists, DOM ids referenced by JS are present |
 | `physics.mjs` | 21 | movement constants, collision, raycasts, step-up, gravity |
 | `maps.mjs` | 33 | map geometry validity, spawn placement, bounds, bomb/site data |
-| `client-ui.mjs` | 67 | menus, navigation, profile rendering, settings binding, keybind editing, WebGL fallbacks |
+| `client-ui.mjs` | 74 | menus, navigation, profile rendering, settings binding, keybind editing, WebGL fallbacks |
 | **`platform.mjs`** | 83 | platform/form-factor/tier detection, 5 graphics presets, dynamic resolution, merged input (KBM + gamepad + touch), touch layout persistence and clamping, server-URL resolution, version comparison, update checker, boot steps |
 | `e2e.mjs` | 19 | login, queue, match start, movement, shooting, damage, score |
 | `voting.mjs` | 16 | map vote flow and tallying, explicit map choice (immediate start, mixed picks go to a ballot), invalid picks |

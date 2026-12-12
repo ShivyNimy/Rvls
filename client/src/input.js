@@ -35,6 +35,7 @@ export class InputManager {
     this.ads = false;
     this.held = { jump: false, crouch: false, sprint: false };
     this.scheme = 'kbm';
+    this.enabled = true;          // gameplay capture; menus still allow typing
     this.lastInputAt = { kbm: 0, touch: 0, pad: 0 };
 
     this.bindDom();
@@ -44,8 +45,19 @@ export class InputManager {
   bindDom() {
     const active = () => this.enabled !== false;
 
+    // Typing in a text field is never a game input. Without this guard the
+    // bindings ate the keystrokes: "r" fired reload and called preventDefault,
+    // so no username containing r, 1-3 or a space could be typed at all.
+    const isTextField = (e) => {
+      const t = e.target;
+      if (!t || t.nodeType !== 1) return false;
+      const tag = t.tagName;
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t.isContentEditable === true;
+    };
+
     this._onKeyDown = (e) => {
       if (!active()) return;
+      if (isTextField(e)) { this.kbm.keys.clear(); return; }
       if (e.repeat) { this.kbm.keys.add(e.code); return; }
       this.kbm.keys.add(e.code);
       this.note('kbm');
@@ -53,14 +65,30 @@ export class InputManager {
       if (action) {
         // let the game decide whether the action is legal right now
         this.onAction(action, true);
-        if (['reload', 'inspect', 'slot1', 'slot2', 'slot3', 'jump', 'crouch'].includes(action)) e.preventDefault();
+        // only swallow the browser default while the mouse is captured, i.e.
+        // an actual match — never on menus, forms or overlays
+        if (this.kbm.locked && ['reload', 'inspect', 'slot1', 'slot2', 'slot3', 'jump', 'crouch'].includes(action)) e.preventDefault();
       }
     };
     this._onKeyUp = (e) => {
       this.kbm.keys.delete(e.code);
+      if (isTextField(e)) return;
       const action = this.actionFor(e.code);
       if (action) this.onAction(action, false);
     };
+    // focusing a field must also stop the player that was already moving
+    this._onFocusIn = (e) => {
+      const t = e.target;
+      if (t && t.nodeType === 1 && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) {
+        for (const code of [...this.kbm.keys]) {
+          const action = this.actionFor(code);
+          if (action) this.onAction(action, false);
+        }
+        this.kbm.keys.clear();
+        this.kbm.fire = false;
+      }
+    };
+    document.addEventListener('focusin', this._onFocusIn);
     this._onBlur = () => { this.kbm.keys.clear(); this.kbm.fire = false; this.kbm.ads = false; };
 
     document.addEventListener('keydown', this._onKeyDown);

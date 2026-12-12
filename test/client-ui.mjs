@@ -198,6 +198,56 @@ check('vote overlay hidden after start', window.document.getElementById('map-vot
 net.emit('error', { msg: 'Party not found' });
 check('errors surface to the player', window.document.body.textContent.includes('Party not found'));
 
+// --- typing into a field must not be eaten by the game's key bindings ---
+{
+  const { InputManager } = await import('../client/src/input.js');
+  const kb = { ...DEFAULT_KEYBINDS };
+  const actions = [];
+  const im = new InputManager({
+    keybinds: kb, settings: { ...DEFAULT_SETTINGS },
+    canvas: window.document.getElementById('game-canvas') || window.document.createElement('canvas'),
+    onAction: (a, down) => actions.push(`${a}:${down}`),
+  });
+
+  const fire = (el, code, key) => {
+    const ev = new window.KeyboardEvent('keydown', { code, key, bubbles: true, cancelable: true });
+    el.dispatchEvent(ev);
+    return ev.defaultPrevented;
+  };
+
+  const user = window.document.getElementById('login-user');
+  user.value = '';
+  const eaten = [];
+  for (const [code, key] of [['KeyR', 'r'], ['Digit1', '1'], ['Digit2', '2'], ['KeyF', 'f'], ['Space', ' ']]) {
+    if (fire(user, code, key)) eaten.push(key);
+  }
+  const typed = ['KeyR', 'Digit1', 'Digit2', 'KeyF', 'Space'];
+  check('no keystroke is swallowed while a text field has focus', eaten.length === 0);
+  check(`typing "r" in the username field works (${typed.length} keys checked)`, !eaten.includes('r'));
+  check('typing does not fire weapon actions', actions.length === 0);
+  check('the game never sees the typed keys', !im.kbm.keys.has('KeyR'));
+
+  // ...but in a match (pointer captured) the same key is a game action
+  actions.length = 0;
+  im.kbm.locked = true;
+  const canvas = im.canvas;
+  const consumed = fire(canvas, 'KeyR', 'r');
+  check('r still reloads during a match', actions.includes('reload:true'));
+  check('r is swallowed from the browser during a match', consumed === true);
+  im.kbm.locked = false;
+
+  // focusing a field stops a held movement key instead of walking forever
+  actions.length = 0;
+  const keyDown = new window.KeyboardEvent('keydown', { code: 'KeyW', key: 'w', bubbles: true, cancelable: true });
+  canvas.dispatchEvent(keyDown);
+  im.kbm.keys.add('KeyW');
+  user.focus();
+  check('focusing a field releases held game keys', im.kbm.keys.size === 0);
+
+  im.destroy?.();
+  document.removeEventListener?.('keydown', () => {});
+}
+
 // --- account creation: the Create Account tab must actually register ---
 const usernameField = window.document.getElementById('login-user');
 const passField = window.document.getElementById('login-pass');

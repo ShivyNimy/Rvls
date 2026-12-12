@@ -1,6 +1,24 @@
 # FRAGLINE — updates
 
-## Release notes — 1.2.2
+## Release notes — 1.2.3
+
+* **Fixed: you could not type the letter `r`.** The game's key bindings listen
+  on the whole document, and `r` is bound to reload, so every `r` typed into the
+  username/password fields fired a reload *and* called `preventDefault()` — the
+  character never reached the box. The same applied to `1`, `2`, `3` (weapon
+  slots), `F` (inspect), `Space` (jump) and `Ctrl` (crouch), so plenty of names
+  and passwords were untypeable.
+  Text fields now own the keyboard: keystrokes in an `input`, `textarea`,
+  `select` or contenteditable never become game input. Browser defaults are
+  only swallowed while the mouse is captured (an actual match), so `r` still
+  reloads in game.
+* **Fixed: focusing a field left you walking.** Held movement keys are released
+  when focus moves into a text field, instead of the player running off while
+  you type.
+* `InputManager.enabled` is now a real, initialised flag instead of `undefined`
+  that happened to read as "enabled".
+
+## Previous release — 1.2.2
 
 * **Fixed: "Account not found. Create one first." when creating an account.**
   The Create Account tab sent the same sign-in message as the Sign In tab, so
