@@ -15,6 +15,8 @@ configuration committed, artifact requires a toolchain that is unavailable.
 | --- | --- | --- | --- |
 | Linux x64 (Ubuntu/Debian/Mint) | `.deb` | **VERIFIED** | `dpkg-deb` built it; extracted payload served the full app |
 | Linux x64 (any distro) | `.tar.gz`, `.zip` | **VERIFIED** | unpacked and launched from an independent directory |
+| Linux x64 native single-file executable | `dist/FRAGLINE-<v>-linux-x64` → `/usr/bin/fragline` | **VERIFIED** | built and executed here: unpacks the payload, serves `/api/version` as one system process, stops on SIGTERM |
+| Desktop application window (Electron shell) | `FRAGLINE-<v>-desktop-<platform>-<arch>/` | **PREPARED** | shell, URL allow-list and window-host ladder committed and covered by 90 checks; the Electron binary cannot be downloaded in this environment, so no bundle has been executed |
 | Linux (AppImage) | `AppDir/` | **PREPARED** | `appimagetool` is not installed; AppDir + AppRun are complete |
 | Linux (RPM) | `packaging/rpm/fragline.spec` | **PREPARED** | spec is complete; `rpmbuild` unavailable here |
 | Linux (Flatpak) | `packaging/flatpak/dev.fragline.app.yml` | **PREPARED** | manifest needs the Node tarball checksum from nodejs.org, which is unreachable here |
@@ -36,22 +38,26 @@ configuration committed, artifact requires a toolchain that is unavailable.
 shared/   physics, weapons, maps (identical on client and server)
 server/   authoritative match server + JSON persistence
 client/   the game (WebGL2 via three.js, no framework)
-desktop/  native launcher (server bootstrap + app-mode window) and launcher UI
+desktop/  launcher (server bootstrap + window host), Electron shell, launcher UI
 mobile/   Capacitor shells that wrap client/ unchanged
 ```
 
-The desktop launcher starts the server in-process and opens a chrome-free
-window. That is why the Linux package can host a LAN party on its own, and why
-the offline/`--remote` mode works unchanged.
+The desktop launcher starts the server in-process and opens the best
+available application window: the Electron shell when a runtime exists, a
+Chromium `--app` window otherwise, the default browser as the last resort
+(`desktop/window-host.mjs`). That is why the Linux package can host a LAN
+party on its own, and why the offline/`--remote` mode works unchanged.
 
 ## Known unsupported combinations
 
-* **Electron/Tauri desktop shells** were not used: both need to download a
-  large prebuilt binary from `release-assets.githubusercontent.com`, which this
-  build environment cannot reach. The launcher therefore drives an installed
-  Chromium-family browser for its window. Consequence: a machine with no
-  Chromium-family browser falls back to the default browser, and the window
-  has browser chrome.
+* **The Electron shell cannot be executed in this environment.** The runtime
+  is a large prebuilt binary served from `release-assets.githubusercontent.com`,
+  which this build environment cannot reach, so `npm run package:desktop`
+  reports *skipped* here and no Electron window has ever opened. The shell
+  (`desktop/electron/main.cjs`), the URL allow-list and the window-host ladder
+  are committed and covered by `test/desktop.mjs` (90 checks); the fallbacks
+  are real and tested: an installed Chromium-family browser in `--app` mode,
+  then the default browser (whose window has browser chrome).
 * **No GPU, no browser, no headless Chromium** in this environment means the
   WebGL render path is covered by unit/DOM tests and source review, not by a
   rendered frame. See `docs/TESTING_REPORT.md`.

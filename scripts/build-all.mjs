@@ -21,6 +21,7 @@ const steps = [
   { name: 'linux', script: 'scripts/build-linux.mjs', label: 'Linux .deb + portable archives + AppDir' },
   { name: 'windows', script: 'scripts/build-windows.mjs', label: 'Windows package, single-file .exe + PowerShell installer' },
   { name: 'macos', script: 'scripts/build-macos.mjs', label: 'macOS .app bundle' },
+  { name: 'desktop', script: 'scripts/build-desktop.mjs', label: 'Electron desktop application (native window)' },
   { name: 'mobile', script: 'scripts/build-mobile.mjs', label: 'mobile web bundle (Capacitor www)' },
 ];
 
@@ -60,11 +61,25 @@ for (const step of steps) {
 // what ended up in dist/
 const artifacts = existsSync('dist')
   ? readdirSync('dist')
-    .filter((f) => /\.(deb|tar\.gz|zip|AppImage|exe)$/.test(f))
+    .filter((f) => /\.(deb|tar\.gz|zip|AppImage|exe)$/.test(f)
+      // the Linux native single-file executable has no extension
+      || /^FRAGLINE-[\d.]+-linux-(x64|arm64)$/.test(f))
     .map((f) => ({ file: `dist/${f}`, bytes: statSync(join('dist', f)).size }))
   : [];
 
 const advisories = [];
+// The desktop step writes its own verdict: "skipped because Electron is not
+// installed" must never be summarised as a successful build.
+const desktopIdx = results.findIndex((r) => r.name === 'desktop');
+if (desktopIdx !== -1 && existsSync('dist/build-report-desktop.json')) {
+  try {
+    const dr = JSON.parse(readFileSync('dist/build-report-desktop.json', 'utf8'));
+    if (dr.status === 'skipped') {
+      results[desktopIdx] = { ...results[desktopIdx], status: 'skipped', reason: dr.reason || 'reported skipped' };
+      advisories.push(`No desktop application bundle: ${dr.reason || 'reported skipped'}`);
+    }
+  } catch { /* unreadable report: keep the raw step status */ }
+}
 if (results.some((r) => r.name === 'icons' && r.status !== 'built')) {
   advisories.push('The icon set did not regenerate; package icons may be stale.');
 }

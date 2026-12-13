@@ -34,7 +34,8 @@ const PAYLOAD_KEY = 'fragline-app.tar.gz';
 // Everything the running app needs. node_modules is not copied wholesale:
 // the server has no runtime dependencies and the client only loads three.
 const PAYLOAD_ENTRIES = [
-  'client', 'shared', 'server', 'desktop/launcher.mjs', 'desktop/web',
+  'client', 'shared', 'server', 'desktop/launcher.mjs', 'desktop/window-host.mjs',
+  'desktop/electron', 'desktop/web',
   'package.json',
   // the two runtime packages the app actually loads: three (browser) and ws (server)
   // three.module.js re-exports from three.core.js, so both files are required
@@ -83,6 +84,8 @@ const REQUIRED = [
   'client/index.html',
   'client/src/main.js',
   'desktop/launcher.mjs',
+  'desktop/window-host.mjs',
+  'desktop/electron/main.cjs',
   'desktop/web/launcher.html',
   'node_modules/three/build/three.module.js',
   'node_modules/three/build/three.core.js',
@@ -204,6 +207,17 @@ export function buildSeaExe({ nodeExe, outFile, tmpDir, log = () => {}, targetPl
   }
   const staged = join(tmpDir, 'staged-exe');
   writeFileSync(staged, image);
+
+  // 4b. ELF targets: node ships with debug symbols it never needs at runtime.
+  // Stripping before injection keeps the single-file executable ~15% smaller.
+  if (targetPlatform === 'linux') {
+    try {
+      execFileSync('strip', ['--strip-all', staged], { stdio: 'pipe' });
+      log(`stripped debug symbols (image now ${(statSync(staged).size / 1048576).toFixed(1)} MiB)`);
+    } catch {
+      log('strip unavailable — shipping the unstripped image');
+    }
+  }
 
   // 5. inject
   const postject = postjectBin();

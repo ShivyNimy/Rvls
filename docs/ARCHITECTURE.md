@@ -153,9 +153,14 @@ and the banners, and it is the only place that talks to the DOM shell.
 ### Shells
 
 - **desktop/launcher.mjs** — starts the server in-process, resolves the player
-  data directory, opens a Chromium app window at `/launch`, holds a
-  health-verified single-instance lock, and shuts the server down when the
-  window closes.
+  data directory, opens the application window at `/launch` through the
+  window-host ladder (`desktop/window-host.mjs`: Electron shell → Chromium app
+  window → default browser), holds a health-verified single-instance lock, and
+  shuts the server down when the window closes.
+- **desktop/electron/main.cjs** — the Electron application shell: single
+  instance, sandboxed window with no node integration, a loopback-only URL
+  allow-list (`desktop/electron/url-guard.cjs`), external links handed to the
+  OS browser, and a standalone mode that boots the launcher itself.
 - **desktop/web/launcher.{html,css,js}** — the pre-game screen: live server
   status, account name, server address, release notes, hardware compatibility
   report, cache repair and settings reset.

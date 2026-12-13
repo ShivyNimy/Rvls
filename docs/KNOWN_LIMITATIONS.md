@@ -103,11 +103,13 @@ corresponding claim was verified (see `docs/TESTING_REPORT.md`).
 
 ## Platform & packaging
 
-1. **No Electron/Tauri desktop shell.** Both need a ~100 MB prebuilt binary
-   from `release-assets.githubusercontent.com`, unreachable from this build
-   environment. The launcher opens a Chromium *app window* instead. If no
-   Chromium-family browser is installed, it falls back to the default browser
-   and the window has browser chrome.
+1. **The Electron shell cannot be built or run in this environment.** Its
+   ~100 MB runtime is served from `release-assets.githubusercontent.com`,
+   which is unreachable here, so `npm run package:desktop` reports *skipped*
+   and says why. The shell is committed and covered by `test/desktop.mjs`
+   (90 checks), but it has never been executed. Until it is, the launcher
+   opens a Chromium *app window*, and with no Chromium-family browser it
+   falls back to the default browser, where the window has browser chrome.
 2. **No Windows `.exe` installer.** The Windows package is a zip plus
    `install.ps1` (copies, creates shortcuts, registers in *Apps & features*).
    A compiled setup needs NSIS/WiX, and a single-file exe needs a bundled

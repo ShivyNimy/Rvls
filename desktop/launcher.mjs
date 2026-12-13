@@ -14,6 +14,9 @@
 //   --port <n>        TCP port for the local server (default 3000, env FRAGLINE_PORT)
 //   --host <addr>     bind address (default 0.0.0.0, env FRAGLINE_HOST)
 //   --remote <url>    use an existing server instead of starting one locally
+//   --window <mode>   window host: auto | electron | chromium | browser | none
+//                     (default auto, env FRAGLINE_WINDOW) — "auto" prefers a
+//                     real Electron application window over a browser window
 //   --no-window       start the server and print the URL without opening a window
 //   --dev             enable developer accounts (FRAGLINE_DEV_USERS=dev)
 //   --verbose         log every launcher step
@@ -26,6 +29,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP_NAME, APP_VERSION } from '../shared/app-info.js';
+import { WINDOW_MODES, resolveWindowHost, buildWindowArgs } from './window-host.mjs';
 // server/app.js is imported dynamically: player data location is read from
 // the environment when server/db.js loads, so the env must be set first.
 
@@ -75,7 +79,18 @@ function fail(msg, code = 1) { console.error(msg); log('ERROR ' + msg); process.
 
 // ---------------- args ----------------
 function parseArgs(argv) {
-  const out = { port: Number(process.env.FRAGLINE_PORT || 0) || 3000, host: process.env.FRAGLINE_HOST || '0.0.0.0', remote: '', window: true, dev: false };
+  const out = {
+    port: Number(process.env.FRAGLINE_PORT || 0) || 3000,
+    host: process.env.FRAGLINE_HOST || '0.0.0.0',
+    remote: '',
+    window: true,
+    windowMode: process.env.FRAGLINE_WINDOW || 'auto',
+    dev: false,
+  };
+  if (!WINDOW_MODES.includes(out.windowMode)) {
+    fail(`invalid FRAGLINE_WINDOW "${out.windowMode}" (expected ${WINDOW_MODES.join(' | ')})`);
+  }
+  if (out.windowMode === 'none') out.window = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const next = () => {
@@ -99,7 +114,14 @@ function parseArgs(argv) {
       case '--port': out.port = Number(next()); if (!Number.isFinite(out.port) || out.port < 0) fail('invalid --port'); break;
       case '--host': out.host = next(); break;
       case '--remote': out.remote = next(); break;
-      case '--no-window': out.window = false; break;
+      case '--window': {
+        const mode = next();
+        if (!WINDOW_MODES.includes(mode)) fail(`invalid --window "${mode}" (expected ${WINDOW_MODES.join(' | ')})`);
+        out.windowMode = mode;
+        out.window = mode !== 'none';
+        break;
+      }
+      case '--no-window': out.window = false; out.windowMode = 'none'; break;
       case '--dev': out.dev = true; break;
       case '--verbose': verbose = true; break;
       default:
@@ -221,50 +243,18 @@ async function waitForServer(base, timeoutMs = 20000) {
   return null;
 }
 
-// ---------------- window host discovery ----------------
-const APP_HOSTS = {
-  linux: ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'microsoft-edge', 'microsoft-edge-stable', 'brave-browser', 'vivaldi-stable', 'opera'],
-  darwin: [
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    '/Applications/Chromium.app/Contents/MacOS/Chromium',
-    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
-    '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
-    '/Applications/Vivaldi.app/Contents/MacOS/Vivaldi',
-  ],
-  win32: [
-    join(process.env['PROGRAMFILES'] || 'C:\\Program Files', 'Google/Chrome/Application/chrome.exe'),
-    join(process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)', 'Google/Chrome/Application/chrome.exe'),
-    join(process.env['LOCALAPPDATA'] || '', 'Google/Chrome/Application/chrome.exe'),
-    join(process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)', 'Microsoft/Edge/Application/msedge.exe'),
-    join(process.env['PROGRAMFILES'] || 'C:\\Program Files', 'Microsoft/Edge/Application/msedge.exe'),
-    join(process.env['PROGRAMFILES'] || 'C:\\Program Files', 'BraveSoftware/Brave-Browser/Application/brave.exe'),
-  ],
-};
-
-function whichSync(cmd) {
-  const paths = (process.env.PATH || '').split(process.platform === 'win32' ? ';' : ':');
-  const exts = process.platform === 'win32' ? ['.exe', '.cmd', ''] : [''];
-  for (const dir of paths) {
-    if (!dir) continue;
-    for (const ext of exts) {
-      const full = join(dir, cmd + ext);
-      try { if (existsSync(full)) return full; } catch { /* permission */ }
-    }
-  }
-  return null;
-}
-
-function findWindowHost() {
-  const candidates = APP_HOSTS[process.platform] || APP_HOSTS.linux;
-  for (const c of candidates) {
-    if (c.includes('/') || c.includes('\\')) {
-      if (existsSync(c)) return c;
-    } else {
-      const found = whichSync(c);
-      if (found) return found;
-    }
-  }
-  return null;
+// ---------------- window host ----------------
+// Resolution lives in desktop/window-host.mjs (Electron → Chromium app mode →
+// default browser). This helper performs the spawn for whichever host won.
+function openWindowHost(mode, url, profileDir, { detached = false } = {}) {
+  const spec = resolveWindowHost({ mode });
+  log(`window host: ${spec.host} — ${spec.reason}`);
+  if (spec.host === 'browser' || spec.host === 'none') return { spec, child: null };
+  const { command, args, env } = buildWindowArgs(spec, url, { root: ROOT, profileDir });
+  info(`opening app window via ${spec.host} (${command})`);
+  log(`spawn ${command} ${args.join(' ')}`);
+  const child = spawn(command, args, { stdio: 'ignore', detached, env: { ...process.env, ...env } });
+  return { spec, child };
 }
 
 // ---------------- player data location ----------------
@@ -332,10 +322,11 @@ async function main() {
     info(`${APP_NAME} is already running at ${existing.url} (pid ${existing.pid})`);
     const url = `${existing.url}/launch`;
     if (opts.window) {
-      const host = findWindowHost();
-      if (host) {
-        spawn(host, [`--app=${url}`, '--window-size=1600,900', `--user-data-dir=${join(DIRS.data, 'window-profile')}`, '--no-first-run'], { stdio: 'ignore', detached: true }).unref();
-      } else openDefaultBrowser(url);
+      // this launcher exits right away: the window outlives it
+      const { spec, child } = openWindowHost(opts.windowMode, url, join(DIRS.data, 'window-profile'), { detached: true });
+      if (child) child.unref();
+      else if (spec.host === 'browser') openDefaultBrowser(url);
+      else warn(spec.reason);
     } else {
       info(`launcher screen: ${url}`);
     }
@@ -392,29 +383,19 @@ async function main() {
     info(`game client:    ${gameUrl}`);
     info('running without a window — press Ctrl+C to stop');
   } else {
-    const host = findWindowHost();
-    if (!host) {
-      warn('no Chromium-family browser found; opening the default browser instead (window will have browser chrome)');
-      if (!openDefaultBrowser(launchUrl)) warn(`could not open a browser — open ${launchUrl} manually`);
+    const profileDir = join(DIRS.data, 'window-profile');
+    ensureDir(profileDir);
+    const { spec, child } = openWindowHost(opts.windowMode, launchUrl, profileDir);
+    if (!child) {
+      warn(spec.reason);
+      if (spec.host === 'browser') {
+        if (!openDefaultBrowser(launchUrl)) warn(`could not open a browser — open ${launchUrl} manually`);
+      } else {
+        info(`launcher screen: ${launchUrl}`);
+        info(`game client:    ${gameUrl}`);
+        info('no window opened — press Ctrl+C to stop');
+      }
     } else {
-      const profileDir = join(DIRS.data, 'window-profile');
-      ensureDir(profileDir);
-      const args = [
-        `--app=${launchUrl}`,
-        '--window-size=1600,900',
-        '--window-position=60,40',
-        '--class=FRAGLINE',
-        '--name=FRAGLINE',
-        `--user-data-dir=${profileDir}`,
-        '--no-first-run',
-        '--no-default-browser-check',
-        '--disable-features=Translate,MediaRouter',
-        '--disable-background-timer-throttling',
-        '--autoplay-policy=no-user-gesture-required',
-      ];
-      info(`opening app window via ${host}`);
-      log(`spawn ${host} ${args.join(' ')}`);
-      const child = spawn(host, args, { stdio: 'ignore' });
       let exitedEarly = false;
       child.on('exit', async (code) => {
         exitedEarly = true;
@@ -428,7 +409,7 @@ async function main() {
         await shutdown(code ?? 0);
       });
       child.on('error', (e) => {
-        warn(`failed to start ${host}: ${e.message}`);
+        warn(`failed to start ${spec.host} window host: ${e.message}`);
         openDefaultBrowser(launchUrl);
       });
       setTimeout(() => { if (!exitedEarly) info('window open — close it to quit'); }, 2500);

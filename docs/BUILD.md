@@ -15,7 +15,7 @@ npm run package      # every artifact this machine can produce -> dist/
 
 ```bash
 npm run package                     # icons + Linux + Windows + macOS + mobile bundle
-npm run package -- --only linux     # just one target (linux|windows|macos|mobile|icons)
+npm run package -- --only linux     # just one target (linux|windows|macos|desktop|mobile|icons)
 ```
 
 Output lands in `dist/` with `build-summary.json` (timings, artifacts, and an
@@ -24,8 +24,13 @@ explicit list of what was *not* produced and why).
 | Command | Produces |
 | --- | --- |
 | `npm run package:icons` | PNG set, `.ico`, `.icns`, Android mipmaps |
-| `npm run package:linux` | `.deb`, `.tar.gz`, `.zip`, `AppDir/` |
-| `### Windows single-file executable
+| `npm run package:linux` | `.deb`, `.tar.gz`, `.zip`, native single-file executable, `AppDir/` |
+| `npm run package:windows` | `.zip` with `fragline.cmd` + `install.ps1` |
+| `npm run package:macos` | `FRAGLINE.app` + `.zip` |
+| `npm run package:desktop` | Electron desktop application bundle (needs a local Electron runtime) |
+| `npm run package:mobile` | `mobile/www` for Capacitor |
+
+## Windows single-file executable
 
 `scripts/build-windows.mjs --with-runtime <dir>` produces
 `dist/FRAGLINE-<version>-windows-x64.exe`: a copy of `node.exe` with the entire
@@ -54,9 +59,21 @@ because a Windows binary cannot be executed on the Linux build host.
 protected your PC" on first launch (More info → Run anyway). Code signing
 needs a certificate this build host does not have. See `docs/KNOWN_LIMITATIONS.md`.
 
-npm run package:windows` | `.zip` with `fragline.cmd` + `install.ps1` |
-| `npm run package:macos` | `FRAGLINE.app` + `.zip` |
-| `npm run package:mobile` | `mobile/www` for Capacitor |
+## Linux single-file executable
+
+`scripts/build-linux.mjs` embeds the same payload into the host's own `node`
+with the same SEA machinery, so the Linux package installs
+`/usr/bin/fragline` as a real ELF application binary (and publishes it as
+`dist/FRAGLINE-<version>-linux-<arch>`). First run unpacks the payload to
+`~/.local/share/fragline/app/<version>`, then the normal launcher takes over.
+The image is stripped before injection (~15% smaller). A cross build
+(`--arch` ≠ host) and any injection failure keep the shell launcher instead,
+and the build says so in its log.
+
+```bash
+node scripts/build-linux.mjs     # native executable + .deb + archives
+dist/FRAGLINE-1.2.5-linux-x64 --selftest   # unpack + verify the payload
+```
 
 ## Requirements per target
 
@@ -69,34 +86,44 @@ npm run package:windows` | `.zip` with `fragline.cmd` + `install.ps1` |
 | Windows `.exe` *installer* (setup wizard) | NSIS or WiX, or `electron-builder` with a downloadable Electron binary |
 | macOS bundle | nothing beyond Node (bundle is a directory tree) |
 | macOS signing | macOS + Apple Developer ID + `codesign`/`notarytool` |
+| Electron desktop app | a local Electron runtime: `npm i -D electron`, or `FRAGLINE_ELECTRON_DIST=<unpacked dist dir>` (the binary downloads from GitHub releases) |
 | Android APK/AAB | JDK 17+, Android SDK 35, then `mobile/android/gradlew` |
 | iOS IPA | macOS + Xcode 15+ + Apple Developer team |
 | RPM / Flatpak | `rpmbuild` / `flatpak-builder` |
 
-## Reproducing the desktop launcher window
+## Reproducing the desktop application window
 
-The launcher starts the server in-process and opens a Chromium *app window*
-(own profile, no tabs, no URL bar):
+The launcher starts the server in-process, then hands the window to the first
+host that exists (`desktop/window-host.mjs` owns the ladder):
+
+1. **Electron** (`desktop/electron/main.cjs`) — a real application process:
+   native window, own taskbar/dock entry, no tabs, no address bar, single
+   instance, loopback-only URL allow-list. Available once
+   `npm i -D electron` has fetched the runtime.
+2. **Chromium app window** — installed Chrome/Edge/Chromium in `--app` mode
+   (own profile, no tabs, no URL bar).
+3. **Default browser** — last resort; the window has browser chrome.
 
 ```bash
-node desktop/launcher.mjs                 # window + local server
+node desktop/launcher.mjs                 # best available window + local server
+node desktop/launcher.mjs --window electron   # pin a host (fails loudly if missing)
 node desktop/launcher.mjs --port 3000 --verbose
 node desktop/launcher.mjs --no-window     # server only, prints the URLs
 node desktop/launcher.mjs --remote http://192.168.1.20:3000   # join a host
+npx electron desktop/electron/main.cjs    # the shell standalone (boots the server itself)
 ```
 
-Flags: `--port`, `--host`, `--remote`, `--no-window`, `--dev`, `--verbose`,
-`--version`, `--help`. If a launcher instance is already running, a second
-launch attaches to it instead of starting a second server (the lock records the
-pid *and* its URL, so a recycled pid cannot block a launch).
+Flags: `--port`, `--host`, `--remote`, `--window <auto|electron|chromium|browser|none>`,
+`--no-window`, `--dev`, `--verbose`, `--version`, `--help`
+(`FRAGLINE_WINDOW` sets the default mode). If a launcher instance is already
+running, a second launch attaches to it instead of starting a second server
+(the lock records the pid *and* its URL, so a recycled pid cannot block a
+launch).
 
-Why not Electron or Tauri: both need to download a ~100 MB prebuilt binary from
-`release-assets.githubusercontent.com`, which this build environment cannot
-reach. The app-window protocol needs nothing extra and gives the same
-chrome-free window. If you want an Electron build later, the payload in
-`dist/build/<pkg>/usr/lib/fragline` is already a complete app root — point
-`BrowserWindow.loadFile()` at `client/index.html` and start the server with
-`startServer()`.
+The Electron runtime itself is a ~100 MB download from GitHub releases, which
+this build environment cannot reach — so the shell is committed, unit-tested
+(`test/desktop.mjs`, 90 checks) and packaged by `npm run package:desktop`
+*when* a runtime is present, and honestly reported as skipped when it is not.
 
 ## Versioning
 
