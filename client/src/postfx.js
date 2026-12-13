@@ -139,7 +139,7 @@ export class PostFX {
       uniforms: {
         tDiffuse: { value: null },
         tBloom: { value: null },
-        bloomStrength: { value: this.bloomStrength },
+        bloomStrength: { value: this.enabled ? this.bloomStrength : 0.0 },
         exposure: { value: this.exposure },
         vignette: { value: this.vignette },
         saturation: { value: this.saturation },
@@ -185,10 +185,13 @@ export class PostFX {
   }
 
   configure({ bloom, bloomStrength, exposure, vignette } = {}) {
-    if (typeof bloom === 'boolean') this.enabled = bloom;
+    if (typeof bloom === 'boolean') {
+      this.enabled = bloom;
+      this.compositeMat.uniforms.bloomStrength.value = this.enabled ? this.bloomStrength : 0.0;
+    }
     if (typeof bloomStrength === 'number') {
       this.bloomStrength = bloomStrength;
-      this.compositeMat.uniforms.bloomStrength.value = bloomStrength;
+      this.compositeMat.uniforms.bloomStrength.value = this.enabled ? bloomStrength : 0.0;
     }
     if (typeof exposure === 'number') {
       this.exposure = exposure;

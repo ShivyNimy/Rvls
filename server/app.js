@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { WEAPONS, getWeapon } from '../shared/weapons.js';
 import { getMap, MAP_LIST } from '../shared/maps.js';
-import { PLAYER, collide, raycastWorld, raycastPlayer, clamp } from '../shared/physics.js';
+import { PLAYER, collide, tryStepUp, raycastWorld, raycastPlayer, clamp } from '../shared/physics.js';
 import * as DB from './db.js';
 import * as PROG from './progression.js';
 import { APP_INFO } from '../shared/app-info.js';
@@ -87,7 +87,7 @@ const BOT_DIFFICULTY = {
   elite: { label: 'Elite', skill: 0.88, reaction: 110, aggression: 1 },
 };
 const BOT_NAMES = ['Vex', 'Rook', 'Nova', 'Juno', 'Kade', 'Mira', 'Onyx', 'Pax', 'Sable', 'Talon', 'Wren', 'Zeph', 'Ivy', 'Dusk', 'Rune', 'Echo'];
-const BOT_WEAPONS = ['vk7', 'wasp9', 'mule12', 'longbow', 'hornet'];
+const BOT_WEAPONS = ['vk7', 'viper', 'wasp9', 'striker', 'mule12', 'warden', 'kestrel', 'longbow', 'spectre'];
 
 // ---------------- connection / session state ----------------
 const clients = new Map(); // ws -> session
@@ -137,7 +137,7 @@ class Room {
       id, name: isBot ? botName : user.username, userId: user?.id || null,
       ws: isBot ? null : session.ws, isBot, team,
       pos: this.spawnFor(team), vel: { x: 0, y: 0, z: 0 },
-      yaw: 0, pitch: 0, hp: 100, alive: true, respawnAt: 0,
+      yaw: 0, pitch: 0, crouch: false, hp: 100, alive: true, respawnAt: 0,
       slots, slot: 'primary', lastShot: 0, reloadUntil: 0, reloadSlot: null,
       kills: 0, deaths: 0, skin: loadout.skin || 0,
       headshots: 0, shotsFired: 0, shotsHit: 0, streak: 0, bestStreak: 0,
@@ -218,28 +218,40 @@ function handleShoot(room, shooter, msg) {
       if (d < bestD && (dx * dir.x + dy * dir.y + dz * dir.z) / (d || 1) > 0.5) { best = e; bestD = d; }
     }
     if (best) applyDamage(room, shooter, best, weapon.damage, false, weapon);
+    broadcast(room, { t: 'shot', id: shooter.id, weapon: slot.weapon }, shooter.ws);
     if (shooter.ws) send(shooter.ws, { t: 'ammo', mag: slot.mag, reserve: slot.reserve, weapon: slot.weapon });
     return;
   }
 
   // pellets: server rolls each pellet with weapon spread around dir
   shooter.shotsFired = (shooter.shotsFired || 0) + weapon.pellets;
+  const ends = [];
   for (let i = 0; i < weapon.pellets; i++) {
     const spread = msg.ads ? weapon.spreadAds : weapon.spreadHip;
     const d = perturbDir(dir, spread);
     const wHit = raycastWorld(origin, d, room.map.boxes, weapon.range);
     const wDist = wHit ? wHit.dist : weapon.range;
-    let best = null, bestDist = wDist;
+    let best = null, bestDist = wDist, bestHead = false;
     for (const e of room.enemiesOf(shooter)) {
       const hit = raycastPlayer(origin, d, e, weapon.range);
-      if (hit && hit.dist < bestDist) { best = e; bestDist = hit.dist; best.head = hit.head; }
+      if (hit && hit.dist < bestDist) { best = e; bestDist = hit.dist; bestHead = hit.head; }
     }
+    ends.push({
+      x: +(origin.x + d.x * bestDist).toFixed(2),
+      y: +(origin.y + d.y * bestDist).toFixed(2),
+      z: +(origin.z + d.z * bestDist).toFixed(2),
+    });
     if (best) {
       shooter.shotsHit = (shooter.shotsHit || 0) + 1;
-      const dmg = damageAt(weapon, bestDist) * (best.head ? weapon.headshotMult : 1);
-      applyDamage(room, shooter, best, dmg, best.head, weapon);
+      const dmg = damageAt(weapon, bestDist) * (bestHead ? weapon.headshotMult : 1);
+      applyDamage(room, shooter, best, dmg, bestHead, weapon);
     }
   }
+  broadcast(room, {
+    t: 'shot', id: shooter.id, weapon: slot.weapon,
+    origin: { x: +origin.x.toFixed(2), y: +origin.y.toFixed(2), z: +origin.z.toFixed(2) },
+    ends,
+  }, shooter.ws);
   if (shooter.ws) send(shooter.ws, { t: 'ammo', mag: slot.mag, reserve: slot.reserve, weapon: slot.weapon });
 }
 
@@ -417,39 +429,49 @@ function botThink(room, bot) {
 
 function botMove(room, bot, dt) {
   const b = bot.bot;
-  if (!b.moveTarget) { bot.vel.x = 0; bot.vel.z = 0; return; }
-  const dx = b.moveTarget.x - bot.pos.x, dz = b.moveTarget.z - bot.pos.z;
-  const d = Math.hypot(dx, dz);
-  if (d < 0.5) { bot.vel.x = 0; bot.vel.z = 0; return; }
-  const speed = PLAYER.walkSpeed * (b.rushing ? 1.18 : 0.95);
-  let mx = (dx / d) * speed, mz = (dz / d) * speed;
-  if (b.target) { // strafe perpendicular
-    mx += (-dz / d) * b.strafe * speed * 0.5;
-    mz += (dx / d) * b.strafe * speed * 0.5;
-  }
-  bot.vel.x = mx; bot.vel.z = mz;
-  bot.yaw = Math.atan2(-mx, -mz);
-  const beforeX = bot.pos.x, beforeZ = bot.pos.z;
-  bot.pos.x += mx * dt; bot.pos.z += mz * dt;
-  collide(bot.pos, room.map.boxes);
-  // walking into a wall: shuffle sideways instead of grinding into it forever
-  const moved = Math.hypot(bot.pos.x - beforeX, bot.pos.z - beforeZ);
-  const wanted = Math.hypot(mx, mz) * dt;
-  if (wanted > 0.02 && moved < wanted * 0.35) {
-    b.strafe = -(b.strafe || 1);
-    if (b.moveTarget) {
-      const px = -(b.moveTarget.z - bot.pos.z), pz = b.moveTarget.x - bot.pos.x;
-      const pl = Math.hypot(px, pz) || 1;
-      b.moveTarget = { x: bot.pos.x + px / pl * 6 + (b.strafe * 2), y: bot.pos.y, z: bot.pos.z + pz / pl * 6 };
+  let mx = 0, mz = 0;
+  if (b.moveTarget) {
+    const dx = b.moveTarget.x - bot.pos.x, dz = b.moveTarget.z - bot.pos.z;
+    const d = Math.hypot(dx, dz);
+    if (d >= 0.5) {
+      const speed = PLAYER.walkSpeed * (b.rushing ? 1.18 : 0.95);
+      mx = (dx / d) * speed;
+      mz = (dz / d) * speed;
+      if (b.target) { // strafe perpendicular
+        mx += (-dz / d) * b.strafe * speed * 0.5;
+        mz += (dx / d) * b.strafe * speed * 0.5;
+      }
+      bot.yaw = Math.atan2(-mx, -mz);
     }
   }
-  // jump if stuck
-  if (Math.random() < 0.01 && bot.pos.y === 0) bot.vel.y = PLAYER.jumpVel;
-  if (bot.vel.y !== 0 || bot.pos.y > 0) {
-    bot.vel.y -= PLAYER.gravity * dt;
-    bot.pos.y += bot.vel.y * dt;
-    if (bot.pos.y <= 0) { bot.pos.y = 0; bot.vel.y = 0; }
+  bot.vel.x = mx; bot.vel.z = mz;
+  const beforeX = bot.pos.x, beforeZ = bot.pos.z;
+  bot.pos.x += mx * dt;
+  bot.pos.z += mz * dt;
+  bot.vel.y -= PLAYER.gravity * dt;
+  bot.pos.y += bot.vel.y * dt;
+
+  const groundY = collide(bot.pos, room.map.boxes, PLAYER.radius, PLAYER.height, bot.vel);
+  const grounded = groundY !== null || bot.pos.y <= 0.001;
+  if (mx !== 0 || mz !== 0) {
+    const moved = Math.hypot(bot.pos.x - beforeX, bot.pos.z - beforeZ);
+    const wanted = Math.hypot(mx, mz) * dt;
+    if (wanted > 0.02 && moved < wanted * 0.35) {
+      // try stepping onto a low crate first, otherwise sidestep around obstacle
+      const stepH = grounded ? tryStepUp(bot.pos, mx, mz, dt, room.map.boxes) : 0;
+      if (stepH > 0) {
+        bot.pos.y += stepH;
+      } else {
+        b.strafe = -(b.strafe || 1);
+        if (b.moveTarget) {
+          const px = -(b.moveTarget.z - bot.pos.z), pz = b.moveTarget.x - bot.pos.x;
+          const pl = Math.hypot(px, pz) || 1;
+          b.moveTarget = { x: bot.pos.x + px / pl * 6 + (b.strafe * 2), y: bot.pos.y, z: bot.pos.z + pz / pl * 6 };
+        }
+      }
+    }
   }
+  if (Math.random() < 0.01 && grounded) bot.vel.y = PLAYER.jumpVel;
 }
 
 function startReload(room, p) {
@@ -669,7 +691,7 @@ const tickTimer = setInterval(() => {
       pos: { x: +p.pos.x.toFixed(2), y: +p.pos.y.toFixed(2), z: +p.pos.z.toFixed(2) },
       yaw: +p.yaw.toFixed(3), pitch: +p.pitch.toFixed(3),
       vel: { x: +p.vel.x.toFixed(2), y: +p.vel.y.toFixed(2), z: +p.vel.z.toFixed(2) },
-      hp: Math.ceil(p.hp), alive: p.alive, slot: p.slot,
+      hp: Math.ceil(p.hp), alive: p.alive, crouch: !!p.crouch, slot: p.slot,
       weapon: p.slots[p.slot].weapon, skin: p.skin, avatar: p.avatar,
       kills: p.kills, deaths: p.deaths,
     }));
@@ -866,6 +888,7 @@ wss.on('connection', (ws) => {
         p.pos = { x: np.x, y: np.y, z: np.z };
         p.yaw = msg.yaw; p.pitch = msg.pitch;
         p.vel = msg.vel || { x: 0, y: 0, z: 0 };
+        p.crouch = !!msg.crouch;
         p.lastInputAt = Date.now();
         break;
       }

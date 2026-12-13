@@ -53,8 +53,14 @@ export class UI {
     this.cb = callbacks; // { onEnterGame, onLogout }
     this.loginMode = 'login';
     this.selectedWeapon = 'vk7';
+    this.arsenalFilter = 'all';
+    this.shopFilter = 'all';
     this.previewSkin = 0;
     this.inspectT = 0;
+    this.previewYaw = 0;
+    this.previewPitch = 0;
+    this.previewZoom = 1;
+    this.previewDragging = false;
     this.partyCode = null;
     this.queuedMode = null;
     this.init();
@@ -499,11 +505,43 @@ export class UI {
   }
 
   // ---------------- arsenal ----------------
+  _slotOf(w) {
+    if (SLOT_PRIMARY.includes(w.id)) return 'primary';
+    if (SLOT_SECONDARY.includes(w.id)) return 'secondary';
+    return 'melee';
+  }
+
   buildArsenal() {
+    const filters = this.$('arsenal-filters');
+    if (filters) {
+      const tabs = [
+        ['all', `All (${WEAPON_LIST.length})`],
+        ['primary', `Primary (${SLOT_PRIMARY.length})`],
+        ['secondary', `Secondary (${SLOT_SECONDARY.length})`],
+        ['melee', `Melee (${SLOT_MELEE.length})`],
+      ];
+      filters.innerHTML = '';
+      for (const [key, label] of tabs) {
+        const chip = document.createElement('button');
+        chip.className = 'filter-chip' + (this.arsenalFilter === key ? ' active' : '');
+        chip.textContent = label;
+        chip.onclick = () => {
+          this.arsenalFilter = key;
+          const visible = WEAPON_LIST.filter(w => key === 'all' || this._slotOf(w) === key);
+          if (visible.length && !visible.some(w => w.id === this.selectedWeapon)) this.selectedWeapon = visible[0].id;
+          this.buildArsenal();
+          this.renderWeaponDetail();
+          this.audio.uiClick();
+        };
+        filters.appendChild(chip);
+      }
+    }
+
     const list = this.$('weapon-list');
     list.innerHTML = '';
     const profile = this.net.profile;
     for (const w of WEAPON_LIST) {
+      if (this.arsenalFilter !== 'all' && this._slotOf(w) !== this.arsenalFilter) continue;
       const equipped = profile && (profile.loadout.primary === w.id || profile.loadout.secondary === w.id || profile.loadout.melee === w.id);
       const btn = document.createElement('button');
       btn.className = 'weapon-item' + (w.id === this.selectedWeapon ? ' selected' : '');
@@ -517,13 +555,18 @@ export class UI {
     const w = getWeapon(this.selectedWeapon);
     const profile = this.net.profile;
     this.$('wd-name').textContent = w.name;
-    this.$('wd-cat').textContent = w.category;
+    const traits = [];
+    if (w.burst) traits.push(`${w.burst}-round burst`);
+    if (w.scoped) traits.push('Optical scope');
+    if (w.pellets > 1) traits.push(`${w.pellets} pellets`);
+    if (w.melee) traits.push('Melee');
+    this.$('wd-cat').textContent = traits.length ? `${w.category} · ${traits.join(' · ')}` : w.category;
     const stats = [
-      ['Damage', Math.min(100, w.damage * (w.pellets || 1) * 1.1)],
-      ['Fire Rate', Math.min(100, w.fireRate / 9)],
+      ['Damage', Math.min(100, w.damage * (w.pellets || 1) * 0.9)],
+      ['Fire Rate', Math.min(100, w.fireRate / 9.2)],
       ['Range', Math.min(100, w.range / 2.2)],
-      ['Magazine', Math.min(100, (w.magSize === Infinity ? 20 : w.magSize) * 2.4)],
-      ['Handling', Math.min(100, w.moveSpeed * 80)],
+      ['Control', Math.max(10, Math.min(100, 100 - (w.recoil || 0.2) * 28))],
+      ['Mobility', Math.min(100, w.moveSpeed * 82)],
     ];
     this.$('wd-stats').innerHTML = stats.map(([n, v]) =>
       `<div class="stat-row"><span>${n}</span><div class="stat-track"><div class="stat-fill" style="width:${v}%"></div></div><span>${Math.round(v)}</span></div>`).join('');
@@ -590,6 +633,28 @@ export class UI {
       this.previewCamera = new THREE.PerspectiveCamera(38, 520 / 300, 0.05, 12);
       this.previewPivot = new THREE.Group();
       this.previewScene.add(this.previewPivot);
+
+      // Interactive 3D drag-to-orbit + scroll-to-zoom inspect
+      let lastX = 0, lastY = 0;
+      canvas.addEventListener('pointerdown', (e) => {
+        this.previewDragging = true;
+        lastX = e.clientX; lastY = e.clientY;
+        canvas.setPointerCapture?.(e.pointerId);
+      });
+      canvas.addEventListener('pointermove', (e) => {
+        if (!this.previewDragging) return;
+        const dx = e.clientX - lastX, dy = e.clientY - lastY;
+        lastX = e.clientX; lastY = e.clientY;
+        this.previewYaw += dx * 0.012;
+        this.previewPitch = Math.max(-0.9, Math.min(0.9, this.previewPitch + dy * 0.01));
+      });
+      const stopDrag = () => { this.previewDragging = false; };
+      canvas.addEventListener('pointerup', stopDrag);
+      canvas.addEventListener('pointercancel', stopDrag);
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        this.previewZoom = Math.max(0.6, Math.min(1.6, this.previewZoom + (e.deltaY > 0 ? 0.08 : -0.08)));
+      }, { passive: false });
     }
     if (this.previewModel) this.previewPivot.remove(this.previewModel);
     this.previewModel = buildWeaponModel(weapon.id, color);
@@ -600,8 +665,9 @@ export class UI {
     const center = box.getCenter(new THREE.Vector3());
     this.previewModel.position.sub(center);
     const fit = Math.max(size.z, size.x * 1.6, 0.42);
-    const dist = fit * 1.45;
-    this.previewCamera.position.set(dist * 0.62, dist * 0.28, dist * 0.72);
+    this.previewBaseDist = fit * 1.45;
+    this.previewZoom = 1;
+    this.previewCamera.position.set(this.previewBaseDist * 0.62, this.previewBaseDist * 0.28, this.previewBaseDist * 0.72);
     this.previewCamera.lookAt(0, 0, 0);
     this.previewCamera.updateProjectionMatrix();
     this.previewPivot.add(this.previewModel);
@@ -610,12 +676,24 @@ export class UI {
   renderPreview(dt) {
     if (!this.previewRenderer || !this.$('page-arsenal').classList.contains('active')) return;
     const pivot = this.previewPivot || this.previewScene;
-    if (this.previewModel) this.previewModel.rotation.y += dt * (this.inspectT > 0 ? 2.4 : 0.5);
-    if (this.inspectT > 0) {
-      this.inspectT -= dt;
-      this.previewModel.rotation.x = Math.sin((2.6 - this.inspectT) * 2.2) * 0.35;
-    } else this.previewModel.rotation.x = 0;
-    pivot.rotation.y = Math.sin(performance.now() * 0.0002) * 0.12;
+    if (this.previewModel) {
+      if (!this.previewDragging) {
+        this.previewYaw += dt * (this.inspectT > 0 ? 2.4 : 0.45);
+      }
+      this.previewModel.rotation.y = this.previewYaw;
+      if (this.inspectT > 0) {
+        this.inspectT -= dt;
+        this.previewModel.rotation.x = this.previewPitch + Math.sin((2.6 - this.inspectT) * 2.2) * 0.35;
+      } else {
+        this.previewModel.rotation.x = this.previewPitch;
+      }
+    }
+    if (this.previewCamera && this.previewBaseDist) {
+      const dist = this.previewBaseDist * this.previewZoom;
+      this.previewCamera.position.set(dist * 0.62, dist * 0.28, dist * 0.72);
+      this.previewCamera.lookAt(0, 0, 0);
+    }
+    pivot.rotation.y = Math.sin(performance.now() * 0.0002) * 0.08;
     this.previewRenderer.render(this.previewScene, this.previewCamera);
   }
   cycleSkin(dir) {
@@ -682,6 +760,27 @@ export class UI {
 
   // ---------------- shop ----------------
   buildShop() {
+    const filters = this.$('shop-filters');
+    if (filters) {
+      const tabs = [
+        ['all', 'All Skins'],
+        ['primary', 'Primary'],
+        ['secondary', 'Secondary'],
+        ['melee', 'Melee'],
+      ];
+      filters.innerHTML = '';
+      for (const [key, label] of tabs) {
+        const chip = document.createElement('button');
+        chip.className = 'filter-chip' + (this.shopFilter === key ? ' active' : '');
+        chip.textContent = label;
+        chip.onclick = () => {
+          this.shopFilter = key;
+          this.buildShop();
+          this.audio.uiClick();
+        };
+        filters.appendChild(chip);
+      }
+    }
     const grid = this.$('shop-grid');
     const profile = this.net.profile;
     if (!profile) return;
@@ -714,6 +813,7 @@ export class UI {
       this.shopCamera.position.set(0.34, 0.18, 0.46); this.shopCamera.lookAt(0, -0.02, -0.04);
     }
     for (const w of WEAPON_LIST) {
+      if (this.shopFilter !== 'all' && this._slotOf(w) !== this.shopFilter) continue;
       w.skinColors.forEach((color, idx) => {
         if (idx === 0) return; // default skin free
         const owned = (profile.ownedSkins[w.id] || []).includes(idx);

@@ -68,25 +68,53 @@ export class AudioEngine {
   // ---- weapon sounds (per-category character) ----
   shoot(weaponId) {
     switch (weaponId) {
-      case 'mule12': // shotgun: big boom
+      case 'mule12': // shotgun: heavy blast + pump rack
         this.playNoise({ dur: 0.35, freq: 900, gain: 0.9 });
         this.playTone({ freq: 120, dur: 0.25, gain: 0.5, type: 'triangle', slide: -60 });
+        this.playNoise({ dur: 0.09, freq: 2400, gain: 0.18, type: 'bandpass', q: 2, when: 0.34 });
         break;
-      case 'longbow': // sniper: crack + tail
+      case 'longbow': // heavy .50 sniper: thunder crack + bolt click
         this.playNoise({ dur: 0.5, freq: 2400, gain: 0.85, type: 'bandpass', q: 1.2 });
         this.playNoise({ dur: 0.18, freq: 5000, gain: 0.5, type: 'highpass', when: 0 });
         this.playTone({ freq: 90, dur: 0.4, gain: 0.55, type: 'triangle', slide: -40 });
+        this.playNoise({ dur: 0.08, freq: 3200, gain: 0.18, type: 'bandpass', q: 3, when: 0.42 });
+        break;
+      case 'spectre': // suppressed .338 sniper: crisp suppressed whip + bolt cycle
+        this.playNoise({ dur: 0.22, freq: 1700, gain: 0.6, type: 'bandpass', q: 1.6 });
+        this.playTone({ freq: 135, dur: 0.16, gain: 0.36, type: 'sine', slide: -65 });
+        this.playNoise({ dur: 0.07, freq: 3400, gain: 0.16, type: 'bandpass', q: 3, when: 0.32 });
+        break;
+      case 'kestrel': // marksman rifle: sharp high-velocity snap
+        this.playNoise({ dur: 0.22, freq: 1850, gain: 0.7 });
+        this.playTone({ freq: 170, dur: 0.14, gain: 0.4, type: 'triangle', slide: -70 });
+        break;
+      case 'warden': // heavy LMG: deep rhythmic punch
+        this.playNoise({ dur: 0.16, freq: 1050, gain: 0.65 });
+        this.playTone({ freq: 115, dur: 0.12, gain: 0.42, type: 'sawtooth', slide: -45 });
+        break;
+      case 'viper': // crisp burst carbine
+        this.playNoise({ dur: 0.11, freq: 1650, gain: 0.55 });
+        this.playTone({ freq: 185, dur: 0.08, gain: 0.3, type: 'triangle', slide: -65 });
         break;
       case 'wasp9': case 'hornet': // smg: fast snap
         this.playNoise({ dur: 0.09, freq: 1800, gain: 0.5 });
         this.playTone({ freq: 200, dur: 0.06, gain: 0.25, type: 'square', slide: -80 });
         break;
+      case 'striker': // rapid compact PDW
+        this.playNoise({ dur: 0.075, freq: 2100, gain: 0.46 });
+        this.playTone({ freq: 230, dur: 0.055, gain: 0.22, type: 'square', slide: -95 });
+        break;
+      case 'atlas': // .44 revolver: booming metallic cannon
+        this.playNoise({ dur: 0.28, freq: 1200, gain: 0.85 });
+        this.playTone({ freq: 150, dur: 0.2, gain: 0.52, type: 'sawtooth', slide: -80 });
+        this.playTone({ freq: 950, dur: 0.05, gain: 0.18, type: 'triangle', when: 0.03 });
+        break;
       case 'p9':
         this.playNoise({ dur: 0.12, freq: 1500, gain: 0.55 });
         this.playTone({ freq: 160, dur: 0.08, gain: 0.3, type: 'square', slide: -60 });
         break;
-      case 'knife':
-        this.playNoise({ dur: 0.14, freq: 3000, gain: 0.25, type: 'bandpass', q: 3 });
+      case 'knife': case 'talon':
+        this.playNoise({ dur: 0.14, freq: weaponId === 'talon' ? 3600 : 3000, gain: 0.25, type: 'bandpass', q: 3 });
         break;
       default: // vk7 rifle
         this.playNoise({ dur: 0.14, freq: 1400, gain: 0.6 });

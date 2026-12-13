@@ -8,7 +8,7 @@ import { Net } from './net.js';
 import { AudioEngine } from './audio.js';
 import { PlayerController } from './player.js';
 import { Animator } from './animator.js';
-import { buildWeaponModel, buildMuzzleFlash, fireMuzzleFlash, updateMuzzleFlash } from './viewmodel.js';
+import { buildWeaponModel, buildMuzzleFlash, setMuzzleLightPermanent, fireMuzzleFlash, updateMuzzleFlash } from './viewmodel.js';
 import { buildWorld, CharacterRig, Effects } from './world.js';
 import { PostFX } from './postfx.js';
 import { HUD } from './hud.js';
@@ -75,10 +75,12 @@ const G = {
   yourId: null, team: null, mode: null, ffa: false,
   slots: {}, activeSlot: 'primary',
   firing: false, lastShot: 0, reloading: false,
+  burstLeft: 0, burstLockUntil: 0, triggerReleased: true, shotBloom: 0,
   alive: true, locked: false, paused: false,
   snapshots: [], lastSnapshot: null,
   matchEndData: null,
   inputTimer: 0,
+  tabHeld: false,
 };
 
 function resize() {
@@ -128,8 +130,8 @@ function applyGraphics() {
   const { key, preset, auto } = resolvePreset(settings, caps);
   activePreset = { key, preset, auto };
   const battery = settings.battery === true;
-  const pr = Math.min(devicePixelRatio, preset.pixelRatio) * (settings.renderScale || 1);
-  renderer.setPixelRatio(Math.max(0.45, pr));
+  const pr = Math.max(0.45, Math.min(devicePixelRatio, preset.pixelRatio) * (settings.renderScale || 1));
+  renderer.setPixelRatio(pr);
   renderer.shadowMap.enabled = settings.shadows !== false && preset.shadows && !battery;
   renderer.shadowMap.type = (key === 'verylow' || key === 'low' || battery)
     ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
@@ -138,6 +140,7 @@ function applyGraphics() {
     targetFps: battery ? 30 : preset.targetFps,
     minScale: 0.55,
     maxScale: 1,
+    baseDpr: pr,
     enabled: settings.dynamicRes !== false && preset.dynamicScale && !battery,
   });
   dynRes.scale = 1;
@@ -315,6 +318,7 @@ net.on('matchStart', (m) => {
     camera.add(G.viewLight.target);
   }
   G.muzzle = buildMuzzleFlash();
+  setMuzzleLightPermanent(G.muzzle);
   G.weaponRig.add(G.muzzle);
   G.animator = new Animator(G.weaponRig, (ev) => {
     if (ev === 'reloadStart') audio.reloadStart();
@@ -331,13 +335,17 @@ net.on('matchStart', (m) => {
   };
   G.activeSlot = 'primary';
   G.alive = true; G.reloading = false; G.firing = false;
+  G.burstLeft = 0; G.burstLockUntil = 0; G.triggerReleased = true; G.shotBloom = 0;
   equipWeaponModel('primary', true);
+  // pre-compile all scene/viewmodel shaders once at match start so the first shot never stutters
+  try { renderer.compile(scene, camera); } catch {}
   const enemyCol = parseInt((settings.enemyColor || '#ff6b6b').slice(1), 16);
   for (const rig of G.rigs.values()) rig.setName(rig.nameText, rig.team === G.team && !G.ffa ? '#7dd87d' : settings.enemyColor || '#ff9aa5');
   G.player.bobEnabled = settings.bob !== false;
   hud.setMode(m.mode.toUpperCase());
   hud.setRespawn(false);
   hud.setReloading(false);
+  hud.setScope(0);
   updateHUDWeapon();
   // clear old rigs
   for (const rig of G.rigs.values()) scene.remove(rig.group);
@@ -360,8 +368,14 @@ function equipWeaponModel(slot, instant = false) {
   const bounds = new THREE.Box3().setFromObject(model);
   G.weaponRig.add(model);
   G.animator.setWeapon(weapon);
-  if (G.player) G.player.adsZoom = weapon.adsZoom;
+  if (G.player) {
+    G.player.adsZoom = weapon.adsZoom;
+    G.player.weaponScoped = !!weapon.scoped;
+  }
+  G.weaponRig.visible = true;
+  hud.setScope(0);
   if (!instant) G.animator.play('equip');
+  setMuzzleLightPermanent(G.muzzle);
   G.muzzle.position.set(0, bounds.max.y - 0.012, bounds.min.z + 0.015);
   G.muzzle.scale.setScalar(weapon.melee ? 0.4 : 1);
   updateHUDWeapon();
@@ -457,7 +471,17 @@ net.on('ammo', (m) => {
   const s = G.slots[G.activeSlot];
   if (s && s.weapon === m.weapon) { s.mag = m.mag; s.reserve = m.reserve; updateHUDWeapon(); }
 });
-net.on('reloading', () => { G.reloading = true; hud.setReloading(true); });
+net.on('reloading', (m) => { G.reloading = true; hud.setReloading(true, m?.duration || 2.0); });
+net.on('shot', (m) => {
+  if (m.id === G.yourId) return;
+  const rig = G.rigs.get(m.id);
+  if (rig) rig.triggerShoot();
+  if (m.origin && Array.isArray(m.ends) && G.effects) {
+    for (const end of m.ends) {
+      G.effects.tracer(m.origin, end, 0xffd27a);
+    }
+  }
+});
 net.on('hit', (m) => { hud.hitmarker(m.killed); audio.hit(m.headshot); if (m.killed) audio.kill(); });
 net.on('hurt', () => { hud.damageFlash(); audio.hurt(); });
 net.on('kill', (m) => {
@@ -527,6 +551,7 @@ document.addEventListener('pointerlockchange', () => {
 
 function switchSlot(slot) {
   if (slot === G.activeSlot || G.reloading) return;
+  G.burstLeft = 0;
   G.activeSlot = slot;
   G.animator.play('unequip');
   setTimeout(() => { if (G.state === 'playing') equipWeaponModel(slot); }, getWeapon(G.slots[slot].weapon).anim.unequip * 1000);
@@ -536,8 +561,9 @@ function startReload() {
   const s = G.slots[G.activeSlot];
   const w = getWeapon(s.weapon);
   if (w.melee || s.mag >= w.magSize || s.reserve <= 0 || G.reloading) return;
+  G.burstLeft = 0;
   G.reloading = true;
-  hud.setReloading(true);
+  hud.setReloading(true, w.reloadTime);
   G.animator.play('reload');
   net.send({ t: 'reload' });
   setTimeout(() => { G.reloading = false; hud.setReloading(false); }, w.reloadTime * 1000);
@@ -560,40 +586,68 @@ function hitNormal(box, point) {
 
 // ---------------- combat (client prediction + server authority) ----------------
 function tryFire(dt) {
-  if (!input.fire || !G.alive || G.reloading || G.paused) return;
+  if (!input.fire) G.triggerReleased = true;
+  if (!G.alive || G.reloading || G.paused) { G.burstLeft = 0; return; }
+  if (G.player.sprinting) { G.burstLeft = 0; return; }
+
   const s = G.slots[G.activeSlot];
   const weapon = getWeapon(s.weapon);
   const now = performance.now();
   const interval = 60000 / weapon.fireRate;
+
+  const continueBurst = G.burstLeft > 0;
+  if (!continueBurst) {
+    if (!input.fire) return;
+    if (!weapon.auto && !G.triggerReleased) return;
+    if (now < G.burstLockUntil) return;
+  }
   if (now - G.lastShot < interval) return;
-  // can't fire while sprinting
-  if (G.player.sprinting) return;
-  if (!weapon.melee && s.mag <= 0) { audio.dryFire(); input.kbm.fire = false; input.touch.fire = false; startReload(); return; }
+
+  if (!weapon.melee && s.mag <= 0) {
+    G.burstLeft = 0;
+    audio.dryFire();
+    input.kbm.fire = false;
+    input.touch.fire = false;
+    startReload();
+    return;
+  }
+
   G.lastShot = now;
+  G.triggerReleased = false;
+  if (continueBurst) {
+    G.burstLeft--;
+    if (G.burstLeft === 0) G.burstLockUntil = now + (weapon.burstCooldown || 0.34) * 1000;
+  } else if (weapon.burst > 1) {
+    G.burstLeft = weapon.burst - 1;
+  }
+
   if (!weapon.melee) { s.mag--; updateHUDWeapon(); }
+  G.shotBloom = Math.min(18, G.shotBloom + 4 + (weapon.recoil || 0.5) * 4);
 
-  // spread direction (visual + sent; server re-rolls authoritatively)
   const spread = G.player.ads > 0.5 ? weapon.spreadAds : weapon.spreadHip;
-  const dir = G.player.aimDir();
-  dir.x += (Math.random() - 0.5) * spread * 2;
-  dir.y += (Math.random() - 0.5) * spread * 2;
-  dir.z += (Math.random() - 0.5) * spread * 2;
-  dir.normalize();
+  const aim = G.player.aimDir();
   const origin = G.player.eyePos();
+  const pellets = weapon.pellets || 1;
+  const muzzleOrigin = G.muzzle ? G.muzzle.getWorldPosition(new THREE.Vector3()) : origin.clone().add(aim.clone().multiplyScalar(0.5));
 
-  // tracer endpoint (local raycast for visuals only)
-  const hit = raycastWorld(origin, dir, G.map.boxes, weapon.range);
-  const end = hit ? origin.clone().add(dir.clone().multiplyScalar(hit.dist)) : origin.clone().add(dir.clone().multiplyScalar(weapon.range));
-  G.effects.tracer(G.muzzle ? G.muzzle.getWorldPosition(new THREE.Vector3()) : origin.clone().add(dir.clone().multiplyScalar(0.5)), end);
-  if (hit) {
-    const n = hitNormal(hit.box, end);
-    const impactColor = hit.box.t === 'metal' || hit.box.t === 'container' ? 0xfff0b0 : 0xffb060;
-    G.effects.impact(end, impactColor, n);
+  for (let p = 0; p < pellets; p++) {
+    const dir = aim.clone();
+    dir.x += (Math.random() - 0.5) * spread * 2;
+    dir.y += (Math.random() - 0.5) * spread * 2;
+    dir.z += (Math.random() - 0.5) * spread * 2;
+    dir.normalize();
+    const hit = raycastWorld(origin, dir, G.map.boxes, weapon.range);
+    const end = hit ? origin.clone().add(dir.clone().multiplyScalar(hit.dist)) : origin.clone().add(dir.clone().multiplyScalar(weapon.range));
+    G.effects.tracer(muzzleOrigin, end);
+    if (hit) {
+      const n = hitNormal(hit.box, end);
+      const impactColor = hit.box.t === 'metal' || hit.box.t === 'container' ? 0xfff0b0 : 0xffb060;
+      G.effects.impact(end, impactColor, n);
+    }
   }
   if (!weapon.melee && G.muzzle) {
-    const muzzlePos = G.muzzle.getWorldPosition(new THREE.Vector3());
-    G.effects.muzzleSmoke(muzzlePos, dir.clone().multiplyScalar(-1));
-    G.effects.shell(muzzlePos.clone().add(new THREE.Vector3(0.05, -0.02, 0.08)), dir);
+    G.effects.muzzleSmoke(muzzleOrigin, aim.clone().multiplyScalar(-1));
+    G.effects.shell(muzzleOrigin.clone().add(new THREE.Vector3(0.05, -0.02, 0.08)), aim);
   }
 
   // feedback
@@ -604,8 +658,19 @@ function tryFire(dt) {
   G.player.addRecoilKick(weapon.recoil * 0.5);
   if (weapon.melee) G.animator.play('melee');
 
-  net.send({ t: 'shoot', weapon: weapon.id, origin: { x: origin.x, y: origin.y, z: origin.z }, dir: { x: dir.x, y: dir.y, z: dir.z }, ads: G.player.ads > 0.5 });
+  net.send({ t: 'shoot', weapon: weapon.id, origin: { x: origin.x, y: origin.y, z: origin.z }, dir: { x: aim.x, y: aim.y, z: aim.z }, ads: G.player.ads > 0.5 });
 }
+
+// ---------------- scoreboard toggle (Tab) ----------------
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Tab' && G.state === 'playing' && !G.paused) {
+    e.preventDefault();
+    G.tabHeld = true;
+  }
+});
+window.addEventListener('keyup', (e) => {
+  if (e.code === 'Tab') G.tabHeld = false;
+});
 
 // ---------------- input sync ----------------
 setInterval(() => {
@@ -615,6 +680,7 @@ setInterval(() => {
     pos: { x: G.player.pos.x, y: G.player.pos.y, z: G.player.pos.z },
     yaw: G.player.yaw, pitch: G.player.pitch,
     vel: { x: G.player.vel.x, y: G.player.vel.y, z: G.player.vel.z },
+    crouch: !!G.player.crouch,
   });
 }, 50);
 
@@ -657,22 +723,48 @@ function loop() {
       input.applyTo(G.player);
       G.player.update(dt, G.map.boxes, weapon.moveSpeed);
       tryFire(dt);
+      const mdx = G.player.lastMouseDX || 0;
+      const mdy = G.player.lastMouseDY || 0;
+      G.player.lastMouseDX *= Math.exp(-22 * dt);
+      G.player.lastMouseDY *= Math.exp(-22 * dt);
       G.animator.update(dt, {
-        speed: G.player.speed2D(), grounded: G.player.grounded,
-        ads: G.player.ads, sprinting: G.player.sprinting,
-        mouseDX: G.player.mouseDX, mouseDY: G.player.mouseDY,
+        speed: G.player.speed2D(),
+        grounded: G.player.grounded,
+        ads: G.player.ads,
+        sprinting: G.player.sprinting,
+        strafe: G.player.strafe || 0,
+        velY: G.player.vel.y,
+        mouseDX: mdx,
+        mouseDY: mdy,
       });
+
+      // sniper scope optics & viewmodel cull
+      const scopeAlpha = weapon.scoped ? Math.max(0, Math.min(1, (G.player.ads - 0.52) / 0.32)) : 0;
+      hud.setScope(scopeAlpha);
+      if (G.weaponRig) G.weaponRig.visible = scopeAlpha < 0.72;
+
+      // dynamic crosshair bloom (shrinks cleanly with ADS, opens when running/jumping/firing)
+      G.shotBloom = Math.max(0, G.shotBloom - 34 * dt);
+      const speedSpread = Math.min(12, G.player.speed2D() * 1.4) + (G.player.grounded ? 0 : 7);
+      const adsShrink = 1 - G.player.ads * 0.78;
+      hud.setSpread((speedSpread + G.shotBloom) * adsShrink - G.player.ads * 2);
+
       hud.setState(G.player.state + (G.player.ads > 0.5 ? ' • ADS' : ''));
+    } else {
+      hud.setScope(0);
+      if (G.weaponRig) G.weaponRig.visible = true;
     }
+    hud.setScoreboard(G.tabHeld && G.lastSnapshot?.players, G.lastSnapshot?.players || [], G.yourId, G.mode?.toUpperCase());
     updateMuzzleFlash(G.muzzle, dt);
     // remote rigs interpolation
     for (const rig of G.rigs.values()) {
       if (!rig.target) continue;
       const t = rig.target;
+      if (t.weapon) rig.setWeaponType(t.weapon);
       rig.group.position.x = THREE.MathUtils.damp(rig.group.position.x, t.pos.x, 12, dt);
       rig.group.position.y = THREE.MathUtils.damp(rig.group.position.y, t.pos.y, 12, dt);
       rig.group.position.z = THREE.MathUtils.damp(rig.group.position.z, t.pos.z, 12, dt);
-      rig.update(dt, { pos: rig.group.position, yaw: t.yaw, pitch: t.pitch, vel: t.vel, alive: t.alive, crouch: false });
+      rig.update(dt, { pos: rig.group.position, yaw: t.yaw, pitch: t.pitch, vel: t.vel, alive: t.alive, crouch: !!t.crouch });
     }
     if (G.world) G.world.update(dt, G.player ? G.player.pos : null);
     G.effects.update(dt);
@@ -683,6 +775,7 @@ function loop() {
     });
     renderFrame();
   } else if (G.state === 'playing' && G.paused) {
+    hud.setScoreboard(false);
     // paused mid-match: hold the last frame, no simulation, no menu previews
     renderFrame();
   } else {

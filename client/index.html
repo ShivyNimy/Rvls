@@ -199,10 +199,14 @@
       <div id="page-arsenal" class="page">
         <h2>Arsenal</h2>
         <div id="loadout-bar" class="loadout-bar"></div>
+        <div id="arsenal-filters" class="filter-bar"></div>
         <div class="arsenal-layout">
           <div id="weapon-list" class="weapon-list"></div>
           <div class="weapon-detail">
-            <canvas id="weapon-preview" width="520" height="300"></canvas>
+            <div class="preview-wrap">
+              <canvas id="weapon-preview" width="520" height="300"></canvas>
+              <span class="preview-hint">Drag to rotate • Scroll to zoom</span>
+            </div>
             <h3 id="wd-name"></h3>
             <div id="wd-cat" class="muted"></div>
             <div id="wd-stats" class="stat-bars"></div>
@@ -243,6 +247,7 @@
       <!-- SHOP -->
       <div id="page-shop" class="page">
         <h2>Shop — Weapon Skins</h2>
+        <div id="shop-filters" class="filter-bar"></div>
         <div id="shop-grid" class="shop-grid"></div>
       </div>
 
@@ -407,6 +412,39 @@
   <section id="screen-game" class="screen">
     <canvas id="game-canvas"></canvas>
     <div id="hud">
+      <div id="sniper-scope" aria-hidden="true">
+        <svg viewBox="0 0 1000 1000" preserveAspectRatio="xMidYMid slice">
+          <defs>
+            <radialGradient id="scope-vig" cx="50%" cy="50%" r="50%">
+              <stop offset="68%" stop-color="rgba(0,0,0,0)"/>
+              <stop offset="86%" stop-color="rgba(0,0,0,0.48)"/>
+              <stop offset="100%" stop-color="rgba(0,0,0,0.96)"/>
+            </radialGradient>
+            <mask id="scope-hole">
+              <rect width="1000" height="1000" fill="white"/>
+              <circle cx="500" cy="500" r="335" fill="black"/>
+            </mask>
+          </defs>
+          <rect width="1000" height="1000" fill="rgba(4,6,10,0.97)" mask="url(#scope-hole)"/>
+          <circle cx="500" cy="500" r="335" fill="url(#scope-vig)" stroke="rgba(160,180,205,0.28)" stroke-width="2.5"/>
+          <g stroke="rgba(220,235,245,0.78)" stroke-width="1.3">
+            <line x1="175" y1="500" x2="462" y2="500"/>
+            <line x1="538" y1="500" x2="825" y2="500"/>
+            <line x1="500" y1="175" x2="500" y2="462"/>
+            <line x1="500" y1="538" x2="500" y2="825"/>
+            <line x1="175" y1="500" x2="310" y2="500" stroke-width="4.5" stroke="rgba(15,20,28,0.92)"/>
+            <line x1="690" y1="500" x2="825" y2="500" stroke-width="4.5" stroke="rgba(15,20,28,0.92)"/>
+            <line x1="500" y1="690" x2="500" y2="825" stroke-width="4.5" stroke="rgba(15,20,28,0.92)"/>
+          </g>
+          <g fill="rgba(235,245,255,0.85)">
+            <circle cx="445" cy="500" r="2.2"/><circle cx="390" cy="500" r="2.2"/><circle cx="335" cy="500" r="2.2"/>
+            <circle cx="555" cy="500" r="2.2"/><circle cx="610" cy="500" r="2.2"/><circle cx="665" cy="500" r="2.2"/>
+            <circle cx="500" cy="445" r="2.2"/><circle cx="500" cy="390" r="2.2"/><circle cx="500" cy="335" r="2.2"/>
+            <circle cx="500" cy="555" r="2.2"/><circle cx="500" cy="610" r="2.2"/><circle cx="500" cy="665" r="2.2"/>
+          </g>
+          <circle cx="500" cy="500" r="3" fill="#ff4757"/>
+        </svg>
+      </div>
       <div id="crosshair"></div>
       <div id="hitmarker"></div>
       <div id="hud-top">
@@ -427,7 +465,11 @@
         <div id="hud-slots"></div>
       </div>
       <div id="damage-vignette"></div>
-      <div id="reload-indicator" class="hidden">RELOADING</div>
+      <div id="reload-indicator" class="hidden">
+        <span id="reload-label">RELOADING</span>
+        <div class="reload-track"><div id="reload-fill"></div></div>
+      </div>
+      <div id="scoreboard" class="hidden"></div>
       <div id="respawn-overlay" class="hidden"><div>Eliminated — respawning…</div></div>
       <div id="match-banner" class="hidden"></div>
     </div>

@@ -6,7 +6,7 @@
 // ============================================================
 
 export const APP_NAME = 'FRAGLINE';
-export const APP_VERSION = '1.2.5';
+export const APP_VERSION = '1.2.8';
 export const PROTOCOL_VERSION = 1;           // bump when client/server messages change incompatibly
 export const MIN_CLIENT_VERSION = '1.1.0';   // older clients are warned, not blocked
 export const DATA_VERSION = 2;               // db.json schema version
@@ -14,6 +14,16 @@ export const DATA_VERSION = 2;               // db.json schema version
 export const RELEASE_CHANNEL = 'stable';
 
 export const RELEASE_NOTES = [
+  {
+    version: '1.2.8',
+    date: '2026-12-13',
+    highlights: [
+      'Full 14-weapon arsenal (VK-7, Viper, Wasp-9, Striker, Mule-12, Warden, Kestrel, Longbow, Spectre, P9, Hornet, Atlas, Knife, Talon) with procedural PBR geometry, distinct audio, 3-round burst, shotgun spread tracers, and sniper scope overlay',
+      'Movement & world physics: smooth damped crouch with headroom clearance, ledge/curb step-up, ceiling/underhang collision, slide jump-out, coyote time, and balanced Foundry FFA spawns',
+      'Visual & performance polish: shader pre-compilation at load, fabric viewmodel sleeves with dual-hand grips, zero-transmission scope lenses, dynamic resolution DPR clamping, dynamic spread crosshair, reload progress bar, and Tab scoreboard',
+      'Arsenal & Shop category filters plus interactive 3D weapon preview orbit, paired with native Electron desktop hosting and single-file Windows .exe packaging',
+    ],
+  },
   {
     version: '1.2.5',
     date: '2026-12-12',
@@ -103,5 +113,5 @@ export const APP_INFO = {
   dataVersion: DATA_VERSION,
   channel: RELEASE_CHANNEL,
   notes: RELEASE_NOTES,
-  updatedAt: '2026-12-12',
+  updatedAt: '2026-12-13',
 };

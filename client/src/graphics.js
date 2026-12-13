@@ -73,10 +73,11 @@ export function resolvePreset(settings, caps) {
 // animations and visibility are untouched.
 // ------------------------------------------------------------------
 export class DynamicResolution {
-  constructor({ minScale = 0.6, maxScale = 1, targetFps = 60 } = {}) {
+  constructor({ minScale = 0.6, maxScale = 1, targetFps = 60, baseDpr = null } = {}) {
     this.minScale = minScale;
     this.maxScale = maxScale;
     this.targetFps = targetFps;
+    this.baseDpr = baseDpr;
     this.scale = maxScale;
     this.acc = 0;
     this.frames = 0;
@@ -110,15 +111,16 @@ export class DynamicResolution {
   }
 
   apply(renderer, baseDpr = null) {
-    const base = baseDpr ?? (typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
-    renderer.setPixelRatio(Math.max(0.5, base * this.scale));
+    const base = baseDpr ?? this.baseDpr ?? (typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
+    renderer.setPixelRatio(Math.max(0.45, base * this.scale));
   }
 
-  configure({ minScale, maxScale, targetFps, enabled }) {
+  configure({ minScale, maxScale, targetFps, enabled, baseDpr }) {
     if (typeof minScale === 'number') this.minScale = minScale;
     if (typeof maxScale === 'number') this.maxScale = maxScale;
     if (typeof targetFps === 'number') this.targetFps = targetFps;
     if (typeof enabled === 'boolean') this.enabled = enabled;
+    if (typeof baseDpr === 'number') this.baseDpr = baseDpr;
     this.scale = Math.min(this.maxScale, Math.max(this.minScale, this.scale));
   }
 }

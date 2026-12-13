@@ -253,9 +253,9 @@ export function buildWorld(scene, map, settings = {}, renderer = null) {
     const rivetGeo = new THREE.SphereGeometry(0.055, 6, 4);
     const rivetMat = materials.get('metal', { color: 0x8a929a, repeat: 1, vertexColors: false });
     const rivetPoints = [];
-    // edges trims on big metal masses read as structural frames
+    // edges trims on big metal masses read as structural frames (instanced)
     const trimMat = materials.get('metal', { color: 0x6d757d, repeat: 1, vertexColors: false });
-    const trimGroup = new THREE.Group();
+    const trimMatrices = [];
     for (const b of boxes) {
       const isFrame = b.t === 'metal' || b.t === 'container' || b.h >= 3;
       if (!isFrame) continue;
@@ -272,10 +272,12 @@ export function buildWorld(scene, map, settings = {}, renderer = null) {
       }
       if (b.h >= 2.4 && Math.min(b.w, b.d) <= 3 && Math.max(b.w, b.d) >= 2) {
         // cap trim on pillars
-        const cap = new THREE.Mesh(ensureUv1(new THREE.BoxGeometry(b.w + 0.16, 0.14, b.d + 0.16)), trimMat);
-        cap.position.set(b.x, b.y + b.h - 0.07, b.z);
-        cap.castShadow = shadowsOn;
-        trimGroup.add(cap);
+        const m = new THREE.Matrix4().compose(
+          new THREE.Vector3(b.x, b.y + b.h - 0.07, b.z),
+          new THREE.Quaternion(),
+          new THREE.Vector3(b.w + 0.16, 0.14, b.d + 0.16),
+        );
+        trimMatrices.push(m);
         decorateStats.trims++;
       }
     }
@@ -288,7 +290,14 @@ export function buildWorld(scene, map, settings = {}, renderer = null) {
       group.add(inst);
       decorateStats.rivets = rivetPoints.length;
     }
-    group.add(trimGroup);
+    if (trimMatrices.length) {
+      const trimGeo = ensureUv1(new THREE.BoxGeometry(1, 1, 1));
+      const trimInst = new THREE.InstancedMesh(trimGeo, trimMat, trimMatrices.length);
+      trimMatrices.forEach((m, i) => trimInst.setMatrixAt(i, m));
+      trimInst.instanceMatrix.needsUpdate = true;
+      trimInst.castShadow = shadowsOn;
+      group.add(trimInst);
+    }
 
     // catwalk under-structure: pipes and support struts
     if (map.theme !== 'desert') {
@@ -432,6 +441,9 @@ export class CharacterRig {
     this.dead = false;
     this.deathT = 0;
     this.aimPitch = 0;
+    this.shootRecoil = 0;
+    this.sprintBlend = 0;
+    this.airBlend = 0;
     this.hit = 0;
     this.blobOpacity = opts.blobShadow === false ? 0 : 0.45;
 
@@ -514,13 +526,16 @@ export class CharacterRig {
       this.arms[side] = { shoulder, elbow, hand };
     }
 
-    // weapon in the right hand (silhouette only, at world scale)
-    const gunBody = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.075, 0.42), gear);
-    gunBody.position.set(0, -0.06, 0.16);
-    this.arms.R.elbow.add(gunBody);
-    const gunMag = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.12, 0.05), gear);
-    gunMag.position.set(0, -0.14, 0.1);
-    this.arms.R.elbow.add(gunMag);
+    // weapon in the right hand (silhouette matched by weapon category)
+    this.gunGroup = new THREE.Group();
+    this.gunBody = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.075, 0.42), gear);
+    this.gunBody.position.set(0, -0.06, 0.16);
+    this.gunGroup.add(this.gunBody);
+    this.gunMag = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.12, 0.05), gear);
+    this.gunMag.position.set(0, -0.14, 0.1);
+    this.gunGroup.add(this.gunMag);
+    this.arms.R.elbow.add(this.gunGroup);
+    this.weaponType = '';
 
     // legs: hip -> knee -> foot
     this.legs = {};
@@ -602,9 +617,43 @@ export class CharacterRig {
 
   hitFlash() { this.hit = 0.18; }
 
+  setWeaponType(id) {
+    if (this.weaponType === id) return;
+    this.weaponType = id;
+    if (!this.gunBody || !this.gunMag) return;
+    if (id === 'longbow' || id === 'spectre') {
+      this.gunBody.scale.set(1, 1, 1.55);
+      this.gunBody.position.z = 0.28;
+      this.gunMag.scale.set(1, 0.85, 1.1);
+    } else if (id === 'warden') {
+      this.gunBody.scale.set(1.35, 1.25, 1.35);
+      this.gunBody.position.z = 0.24;
+      this.gunMag.scale.set(2.2, 1.0, 1.8);
+    } else if (id === 'p9' || id === 'hornet' || id === 'atlas') {
+      this.gunBody.scale.set(0.78, 0.78, 0.55);
+      this.gunBody.position.z = 0.08;
+      this.gunMag.scale.set(0.8, 0.65, 0.8);
+    } else if (id === 'knife' || id === 'talon') {
+      this.gunBody.scale.set(0.4, 0.45, 0.48);
+      this.gunBody.position.z = 0.06;
+      this.gunMag.visible = false;
+      return;
+    } else {
+      this.gunBody.scale.set(1, 1, 1);
+      this.gunBody.position.z = 0.16;
+      this.gunMag.scale.set(1, 1, 1);
+    }
+    this.gunMag.visible = true;
+  }
+
+  triggerShoot() {
+    this.shootRecoil = 1;
+  }
+
   update(dt, state) {
     const speed = Math.hypot(state.vel?.x || 0, state.vel?.z || 0);
     const speedNorm = Math.min(1, speed / 7);
+    if (state.weapon) this.setWeaponType(state.weapon);
 
     // ---- death: topple onto the ground with a settle ----
     if (!state.alive) {
@@ -638,57 +687,57 @@ export class CharacterRig {
     );
     this.group.rotation.y += yawDelta * (1 - Math.exp(-16 * dt));
 
-    // ---- gait ----
+    // ---- gait & airborne smooth blends ----
     const moving = speedNorm > 0.05;
-    // ease the gait amplitude in/out instead of switching abruptly
-    this.gait = THREE.MathUtils.damp(this.gait ?? 0, moving ? 1 : 0, 9, dt);
+    this.gait = THREE.MathUtils.damp(this.gait ?? 0, moving ? 1 : 0, 10, dt);
+    this.sprintBlend = THREE.MathUtils.damp(this.sprintBlend, speed > 7.2 && !state.crouch ? 1 : 0, 8, dt);
+    this.airBlend = THREE.MathUtils.damp(this.airBlend, state.pos.y > 0.12 ? Math.min(1, (state.pos.y - 0.12) * 1.6 + 0.35) : 0, 14, dt);
+
     this.walkPhase += dt * (3.2 + speedNorm * 9) * (0.35 + this.gait * 0.65);
     const stride = Math.sin(this.walkPhase);
     const strideOff = Math.sin(this.walkPhase + Math.PI);
     const legAmp = 0.62 * speedNorm * (0.4 + this.gait * 0.6);
 
-    this.legs.L.hip.rotation.x = stride * legAmp;
-    this.legs.R.hip.rotation.x = strideOff * legAmp;
-    // knees only bend forward, and more during the swing phase
-    this.legs.L.knee.rotation.x = Math.max(0, -stride) * 0.85 * speedNorm;
-    this.legs.R.knee.rotation.x = Math.max(0, -strideOff) * 0.85 * speedNorm;
+    const groundHipL = stride * legAmp;
+    const groundHipR = strideOff * legAmp;
+    const groundKneeL = Math.max(0, -stride) * 0.85 * speedNorm * this.gait;
+    const groundKneeR = Math.max(0, -strideOff) * 0.85 * speedNorm * this.gait;
+
+    const air = this.airBlend;
+    this.legs.L.hip.rotation.x = THREE.MathUtils.lerp(groundHipL, -0.5, air);
+    this.legs.R.hip.rotation.x = THREE.MathUtils.lerp(groundHipR, 0.35, air);
+    this.legs.L.knee.rotation.x = THREE.MathUtils.lerp(groundKneeL, 0.9, air);
+    this.legs.R.knee.rotation.x = THREE.MathUtils.lerp(groundKneeR, 0.35, air);
     this.legs.L.boot.rotation.x = -this.legs.L.knee.rotation.x * 0.5;
     this.legs.R.boot.rotation.x = -this.legs.R.knee.rotation.x * 0.5;
 
-    const airborne = state.pos.y > 0.12;
-    if (airborne) {
-      const tuck = Math.min(1, (state.pos.y - 0.12) * 1.6 + 0.35);
-      this.legs.L.hip.rotation.x = -0.5 * tuck;
-      this.legs.R.hip.rotation.x = 0.35 * tuck;
-      this.legs.L.knee.rotation.x = 0.9 * tuck;
-      this.legs.R.knee.rotation.x = 0.35 * tuck;
-    }
+    // torso counter-rotation + sprint lean + vertical bob
+    this.chest.rotation.y = Math.sin(this.walkPhase) * 0.09 * speedNorm * this.gait;
+    this.pelvis.position.y = 0.92 + Math.abs(Math.cos(this.walkPhase)) * 0.03 * speedNorm * this.gait;
 
-    // torso counter-rotation + bob
-    this.chest.rotation.y = moving ? Math.sin(this.walkPhase) * 0.09 * speedNorm : 0;
-    this.pelvis.position.y = 0.92 + (moving ? Math.abs(Math.cos(this.walkPhase)) * 0.03 * speedNorm : 0);
-
-    // crouch shortens the legs rather than squashing the model
+    // crouch shortens the legs smoothly
     const crouch = state.crouch ? 1 : 0;
-    this.crouchBlend = THREE.MathUtils.damp(this.crouchBlend ?? 0, crouch, 10, dt);
+    this.crouchBlend = THREE.MathUtils.damp(this.crouchBlend ?? 0, crouch, 12, dt);
     const c = this.crouchBlend;
     this.pelvis.position.y -= c * 0.3;
     this.legs.L.hip.rotation.x -= c * 0.55;
     this.legs.R.hip.rotation.x -= c * 0.55;
     this.legs.L.knee.rotation.x += c * 1.1;
     this.legs.R.knee.rotation.x += c * 1.1;
-    this.chest.rotation.x = c * 0.18;
+    this.chest.rotation.x = c * 0.18 + this.sprintBlend * 0.14;
 
-    // ---- aim: chest follows pitch, arms hold the weapon forward ----
+    // ---- aim + smooth weapon recoil kick ----
+    this.shootRecoil = THREE.MathUtils.damp(this.shootRecoil, 0, 16, dt);
+    const kick = this.shootRecoil * 0.24;
     this.aimPitch = THREE.MathUtils.damp(this.aimPitch, state.pitch || 0, 14, dt);
-    this.head.rotation.x = -this.aimPitch * 0.45;
+    this.head.rotation.x = -this.aimPitch * 0.45 - kick * 0.2;
     this.chest.rotation.x += -this.aimPitch * 0.12;
-    this.arms.R.shoulder.rotation.x = -1.15 + this.aimPitch * 0.75;
+    this.arms.R.shoulder.rotation.x = -1.15 + this.aimPitch * 0.75 - kick;
     this.arms.R.shoulder.rotation.z = -0.25;
-    this.arms.R.elbow.rotation.x = 0.75;
-    this.arms.L.shoulder.rotation.x = -1.25 + this.aimPitch * 0.8;
+    this.arms.R.elbow.rotation.x = 0.75 - kick * 0.5;
+    this.arms.L.shoulder.rotation.x = -1.25 + this.aimPitch * 0.8 - kick * 0.9;
     this.arms.L.shoulder.rotation.z = 0.42;
-    this.arms.L.elbow.rotation.x = 1.0;
+    this.arms.L.elbow.rotation.x = 1.0 - kick * 0.4;
 
     // hit feedback
     if (this.hit > 0) {
@@ -717,8 +766,7 @@ export class CharacterRig {
 }
 
 // ---------------- effects ----------------
-// All effects are pooled-ish: cheap geometry, short lifetimes, additive
-// blending, and a quality factor that scales counts instead of disabling.
+// Pooled shared geometries & materials: zero GPU buffer churn during combat.
 export class Effects {
   constructor(scene, settings = {}) {
     this.scene = scene;
@@ -729,12 +777,16 @@ export class Effects {
     this.smoke = [];
     this.decals = [];
     this.shells = [];
+    this._tracerPool = [];
+    this._shellPool = [];
+    this._smokePool = [];
     this.maxDecals = settings.maxDecals ?? 48;
 
     this.sparkTex = radialAlphaTexture(32, 1.6);
     this.smokeTex = radialAlphaTexture(64, 1.1);
+    this.tracerGeo = new THREE.BoxGeometry(0.024, 0.024, 1);
     this.tracerMat = new THREE.MeshBasicMaterial({
-      color: 0xffd9a0, transparent: true, opacity: 0.9,
+      color: 0xffd9a0, transparent: true, opacity: 0.92,
       blending: THREE.AdditiveBlending, depthWrite: false,
     });
     this.sparkMat = new THREE.PointsMaterial({
@@ -756,17 +808,24 @@ export class Effects {
     this.maxDecals = Math.round(48 * this.quality);
   }
 
-  // fast thin tracer: a stretched cube along the shot direction
-  tracer(from, to) {
+  // fast thin tracer reusing shared unit geometry + pooled meshes
+  tracer(from, to, color = 0xffd9a0, width = 1) {
     if (!this.enabled) return;
     const dir = new THREE.Vector3().subVectors(to, from);
     const len = dir.length();
     if (len < 0.2) return;
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.022, len), this.tracerMat.clone());
+    let mesh = this._tracerPool.pop();
+    if (!mesh) {
+      mesh = new THREE.Mesh(this.tracerGeo, this.tracerMat.clone());
+    }
+    mesh.material.color.set(color);
+    mesh.material.opacity = 0.92;
+    mesh.scale.set(width, width, len);
     mesh.position.copy(from).addScaledVector(dir, 0.5);
     mesh.lookAt(to);
+    mesh.visible = true;
     this.scene.add(mesh);
-    this.tracers.push({ mesh, life: 0.06 });
+    this.tracers.push({ mesh, life: 0.065 });
   }
 
   impact(pos, color = 0xffb060, normal = null) {
@@ -794,12 +853,17 @@ export class Effects {
     this.scene.add(pts);
     this.particles.push({ pts, vels, life: 0.4, max: 0.4 });
 
-    // smoke puff
+    // pooled smoke puff
     if (this.quality > 0.4) {
-      const puff = new THREE.Sprite(new THREE.SpriteMaterial({
-        map: this.smokeTex, color: 0x8d8d8d, transparent: true, opacity: 0.35,
-        depthWrite: false, blending: THREE.NormalBlending,
-      }));
+      let puff = this._smokePool.pop();
+      if (!puff) {
+        puff = new THREE.Sprite(new THREE.SpriteMaterial({
+          map: this.smokeTex, color: 0x8d8d8d, transparent: true, opacity: 0.35,
+          depthWrite: false, blending: THREE.NormalBlending,
+        }));
+      }
+      puff.material.color.set(0x8d8d8d);
+      puff.material.opacity = 0.35;
       puff.position.copy(pos).addScaledVector(normal || new THREE.Vector3(0, 1, 0), 0.08);
       puff.scale.setScalar(0.25);
       this.scene.add(puff);
@@ -824,11 +888,15 @@ export class Effects {
     }
   }
 
-  // ejected brass from the weapon, small and purely cosmetic
+  // ejected brass from the weapon, pooled
   shell(pos, dir) {
     if (!this.enabled || this.quality < 0.4) return;
-    const mesh = new THREE.Mesh(this.shellGeo, this.shellMat);
+    let mesh = this._shellPool.pop();
+    if (!mesh) {
+      mesh = new THREE.Mesh(this.shellGeo, this.shellMat);
+    }
     mesh.position.copy(pos);
+    mesh.rotation.set(0, 0, 0);
     this.scene.add(mesh);
     this.shells.push({
       mesh, life: 1.1,
@@ -840,9 +908,14 @@ export class Effects {
   // muzzle smoke that drifts up from the barrel
   muzzleSmoke(pos, dir) {
     if (!this.enabled || this.quality < 0.5) return;
-    const puff = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: this.smokeTex, color: 0xb9b2a6, transparent: true, opacity: 0.22, depthWrite: false,
-    }));
+    let puff = this._smokePool.pop();
+    if (!puff) {
+      puff = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: this.smokeTex, color: 0xb9b2a6, transparent: true, opacity: 0.22, depthWrite: false,
+      }));
+    }
+    puff.material.color.set(0xb9b2a6);
+    puff.material.opacity = 0.22;
     puff.position.copy(pos);
     puff.scale.setScalar(0.18);
     this.scene.add(puff);
@@ -853,11 +926,11 @@ export class Effects {
     for (let i = this.tracers.length - 1; i >= 0; i--) {
       const t = this.tracers[i];
       t.life -= dt;
-      t.mesh.material.opacity = Math.max(0, t.life / 0.06) * 0.9;
+      t.mesh.material.opacity = Math.max(0, t.life / 0.065) * 0.92;
       if (t.life <= 0) {
         this.scene.remove(t.mesh);
-        t.mesh.geometry.dispose();
-        t.mesh.material.dispose();
+        if (this._tracerPool.length < 32) this._tracerPool.push(t.mesh);
+        else t.mesh.material.dispose();
         this.tracers.splice(i, 1);
       }
     }
@@ -895,7 +968,8 @@ export class Effects {
       if (s.drift) s.puff.position.addScaledVector(s.drift, dt);
       if (s.life <= 0) {
         this.scene.remove(s.puff);
-        s.puff.material.dispose();
+        if (this._smokePool.length < 32) this._smokePool.push(s.puff);
+        else s.puff.material.dispose();
         this.smoke.splice(i, 1);
       }
     }
@@ -913,6 +987,7 @@ export class Effects {
       }
       if (s.life <= 0) {
         this.scene.remove(s.mesh);
+        if (this._shellPool.length < 32) this._shellPool.push(s.mesh);
         this.shells.splice(i, 1);
       }
     }
@@ -927,14 +1002,17 @@ export class Effects {
   }
 
   dispose() {
-    for (const t of this.tracers) { this.scene.remove(t.mesh); t.mesh.geometry.dispose(); t.mesh.material.dispose(); }
+    for (const t of this.tracers) { this.scene.remove(t.mesh); t.mesh.material.dispose(); }
+    for (const m of this._tracerPool) { m.material.dispose(); }
     for (const p of this.particles) { this.scene.remove(p.pts); p.pts.geometry.dispose(); p.pts.material.dispose(); }
     for (const s of this.smoke) { this.scene.remove(s.puff); s.puff.material.dispose(); }
+    for (const p of this._smokePool) { p.material.dispose(); }
     for (const s of this.shells) this.scene.remove(s.mesh);
     for (const d of this.decals) this.scene.remove(d.decal);
     this.tracers = []; this.particles = []; this.smoke = []; this.shells = []; this.decals = [];
+    this._tracerPool = []; this._smokePool = []; this._shellPool = [];
     this.sparkTex.dispose(); this.smokeTex.dispose();
-    this.tracerMat.dispose(); this.sparkMat.dispose(); this.decalMat.dispose();
+    this.tracerGeo.dispose(); this.tracerMat.dispose(); this.sparkMat.dispose(); this.decalMat.dispose();
     this.shellMat.dispose(); this.decalGeo.dispose(); this.shellGeo.dispose();
   }
 }
