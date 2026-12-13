@@ -25,6 +25,8 @@ export const PAYLOAD = [
   'server/index.js',
   'shared',
   'desktop/launcher.mjs',
+  'desktop/window-host.mjs',
+  'desktop/electron',
   'desktop/web',
   'desktop/assets',
 ];
@@ -99,8 +101,10 @@ Quick start
 Requirements
 ------------
   * Node.js 20 or newer. The launcher runs the game server and opens the window.
-  * A Chromium-family browser (Chrome, Chromium, Edge, Brave, Vivaldi) gives a
-    chrome-free app window. Without one the default browser is used.
+  * The window is a real application when an Electron runtime is present
+    (npm i -D electron); otherwise a Chromium-family browser (Chrome,
+    Chromium, Edge, Brave, Vivaldi) opens a chrome-free app window, and the
+    default browser is the last resort.
   * WebGL 2 for full quality. WebGL 1 works with reduced effects.
 
 Where data lives

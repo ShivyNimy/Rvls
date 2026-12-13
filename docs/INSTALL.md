@@ -6,6 +6,7 @@ same server; only the packaging differs.
 | You have | Use | Status |
 | --- | --- | --- |
 | Ubuntu / Debian / Mint | `FRAGLINE-1.1.0-linux-x64.deb` | built and tested here |
+| Desktop app window | `FRAGLINE-<v>-desktop-<platform>-<arch>/fragline` (build with `npm i -D electron && npm run package:desktop`) | builds with a local Electron runtime; the runtime cannot be downloaded in the CI environment |
 | Any Linux | `FRAGLINE-1.1.0-linux-x64.tar.gz` (or `.zip`) | built and tested here |
 | Windows 10/11 | `FRAGLINE-1.1.0-windows-x64.zip` → `install.ps1` | built, not run on Windows |
 | macOS 11+ | `FRAGLINE-1.1.0-macos-universal.zip` → `FRAGLINE.app` | built, not run on macOS |
@@ -25,10 +26,14 @@ sudo apt install ./FRAGLINE-1.1.0-linux-x64.deb
 fragline                      # or launch “FRAGLINE” from the app grid
 ```
 
-The package installs to `/usr/lib/fragline`, adds `/usr/bin/fragline`, a menu
-entry (`Game` category), icons at five sizes and a documentation folder. It
-declares `Depends: nodejs (>= 20)` and recommends a Chromium-family browser for
-the app window. Remove it with `sudo apt remove fragline` — your account,
+The package installs to `/usr/lib/fragline`, adds `/usr/bin/fragline` — a
+**native single-file executable**: the whole game embedded in one ELF the
+system runs directly (a shell launcher that needs Node is the fallback when
+the build host cannot produce one) — plus a menu entry (`Game` category),
+icons at five sizes and a documentation folder. It declares
+`Depends: nodejs (>= 20)` and recommends a Chromium-family browser for the app
+window when no Electron runtime is present. Remove it with
+`sudo apt remove fragline` — your account,
 progression and inventory are **not** in the package directory and survive
 removal; they live in `~/.local/share/fragline/data`.
 
@@ -37,10 +42,29 @@ removal; they live in `~/.local/share/fragline/data`.
 ```bash
 tar xzf FRAGLINE-1.1.0-linux-x64.tar.gz
 cd FRAGLINE-1.1.0-linux-x64
-./bin/fragline                 # run
+./bin/fragline                 # run (the native single-file executable)
 ./install-desktop-entry.sh     # optional: add a menu entry
 ./install-desktop-entry.sh --remove
 ```
+
+## Desktop application bundle (real app window)
+
+`FRAGLINE-<v>-desktop-<platform>-<arch>/` is a standalone **application**,
+not a shortcut to a URL: an Electron process with its own native window, its
+own taskbar/dock entry and no browser chrome. It boots the server and opens
+the launcher screen.
+
+```bash
+npm i -D electron               # one-time: fetch the Electron runtime
+npm run package:desktop         # -> dist/FRAGLINE-<v>-desktop-<platform>-<arch>/
+cd dist/FRAGLINE-<v>-desktop-<platform>-<arch>
+./fragline                      # Linux/macOS — or fragline.cmd on Windows
+```
+
+Without an installed Electron runtime the step reports `skipped` and says why;
+it never pretends to have built the bundle. Wherever the game runs, the window
+host ladder is the same: **Electron → Chromium app window → default browser**,
+pinned with `--window electron|chromium|browser|none` (or `FRAGLINE_WINDOW`).
 
 ## Steam Deck
 
@@ -124,6 +148,7 @@ addresses.
 | What | Where |
 | --- | --- |
 | Accounts, XP, currency, inventory, match history | `db.json` in the server's data directory: `~/.local/share/fragline/data` (Linux), `%LOCALAPPDATA%\FRAGLINE\data` (Windows), `~/Library/Application Support/FRAGLINE/data` (macOS) |
+| Unpacked game payload of the single-file executable | `~/.local/share/fragline/app/<version>` (Linux), `%LOCALAPPDATA%\FRAGLINE\app\<version>` (Windows) — regenerated on every version change, safe to delete |
 | Launcher settings | `~/.config/fragline/launcher.json` (Linux) |
 | Launcher log | `~/.local/state/fragline/launcher.log` (Linux) |
 | Graphics/audio/control settings, touch layout, keybinds, last server | browser/app local storage |

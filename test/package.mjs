@@ -161,8 +161,11 @@ if (probe.status !== 200) {
 }
 
 // ---------------- built artifacts ----------------
-if (!ok('dist')) {
-  skip('built package verification', 'dist/ is absent — run `npm run package` first');
+// Gated on the platform build report, not on dist/: the desktop suite creates
+// dist/build-report-desktop.json on its own, and a lone desktop report is not
+// a package build.
+if (!ok('dist/build-report.json')) {
+  skip('built package verification', 'no platform build yet — run `npm run package` first');
 } else {
   const reports = fs.readdirSync('dist').filter((f) => f.startsWith('build-report') && f.endsWith('.json'));
   check('build reports exist', reports.length >= 3, reports.join(', '));
@@ -232,7 +235,11 @@ if (!ok('dist')) {
   }
 
   // ---- portable archives ----
-  const tarball = fs.readdirSync('dist').find((f) => f.endsWith('.tar.gz') && f.includes('linux'));
+  // Precise match: the desktop-application bundle archive
+  // (FRAGLINE-<v>-desktop-linux-x64.tar.gz) must not be mistaken for the
+  // portable game archive (FRAGLINE-<v>-linux-x64.tar.gz).
+  const tarball = fs.readdirSync('dist')
+    .find((f) => /^FRAGLINE-[\d.]+-linux-(x64|arm64)\.tar\.gz$/.test(f));
   if (!tarball) {
     skip('tar.gz inspection', 'no linux tarball was built');
   } else {

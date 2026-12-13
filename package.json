@@ -12,12 +12,14 @@
     "test:net": "node test/e2e.mjs && node test/voting.mjs && node test/private.mjs && node test/loadouts.mjs && node test/progression.mjs && node test/matchflow.mjs && node test/bots.mjs && node test/security.mjs",
     "package": "node scripts/build-all.mjs",
     "package:icons": "node desktop/scripts/make-icons.mjs",
+    "package:desktop": "node scripts/build-desktop.mjs",
     "package:linux": "node scripts/build-linux.mjs",
     "package:windows": "node scripts/build-windows.mjs",
     "package:macos": "node scripts/build-macos.mjs",
     "package:mobile": "node scripts/build-mobile.mjs",
     "launch": "node desktop/launcher.mjs",
     "test:platform": "node test/platform.mjs",
+    "test:desktop": "node test/desktop.mjs",
     "test:package": "node test/package.mjs"
   },
   "repository": {

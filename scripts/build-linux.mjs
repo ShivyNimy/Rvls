@@ -12,7 +12,7 @@
 // ============================================================
 import { execFileSync } from 'node:child_process';
 import {
-  cpSync, existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, chmodSync,
+  cpSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, chmodSync,
   statSync, readdirSync, createWriteStream,
 } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -124,6 +124,33 @@ mkdirSync(APP_DIR, { recursive: true });
 copyTree(APP_DIR);
 writeEntrypoints(join(STAGE, 'usr'));
 
+// 1b. native single-file executable: /usr/bin/fragline becomes a real ELF
+// (Node SEA) instead of a shell shim, so the installed game is an application
+// binary the system runs directly. Only the host architecture can be
+// embedded — a cross build keeps the shim above.
+let nativeExe = null;
+if (archArg === process.arch) {
+  try {
+    const { buildSeaExe } = await import('./lib/sea-exe.mjs');
+    const sea = buildSeaExe({
+      nodeExe: process.execPath,
+      outFile: join(STAGE, 'usr/bin/fragline'),
+      tmpDir: join(STAGE_ROOT, 'sea-linux'),
+      targetPlatform: 'linux',
+      log: step,
+    });
+    step(`native executable usr/bin/fragline (${(sea.bytes / 1048576).toFixed(1)} MiB, payload ${sea.payloadFiles} files)`);
+    // publish the bare executable next to the archives, like the Windows .exe
+    nativeExe = join(DIST, `FRAGLINE-${TAG}`);
+    copyFileSync(join(STAGE, 'usr/bin/fragline'), nativeExe);
+    step(`published ${relative(ROOT, nativeExe)}`);
+  } catch (e) {
+    step(`native executable unavailable (${String(e.message).split('\n')[0]}) — keeping the shell launcher`);
+  }
+} else {
+  step(`cross build (${archArg} on ${process.arch}) — keeping the shell launcher`);
+}
+
 // 2. metadata
 mkdirSync(join(STAGE, 'DEBIAN'), { recursive: true });
 const installedKb = Math.ceil(dirSize(join(STAGE, 'usr')) / 1024);
@@ -154,8 +181,10 @@ fi
 if command -v gtk-update-icon-cache >/dev/null 2>&1; then
   gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true
 fi
-if ! command -v node >/dev/null 2>&1; then
-  echo "FRAGLINE: Node.js was not found. Install nodejs (>= 20) or the launcher will refuse to start." >&2
+# The native single-file executable carries everything it needs; only the
+# shell-launcher fallback (a cross build) requires a system Node.js.
+if [ "$(head -c 2 /usr/bin/fragline 2>/dev/null)" = "#!" ] && ! command -v node >/dev/null 2>&1; then
+  echo "FRAGLINE: Node.js was not found and this install uses the shell launcher. Install nodejs (>= 20)." >&2
 fi
 exit 0
 `);
@@ -305,6 +334,7 @@ const report = {
   app: APP_INFO.name, version: VERSION, builtAt: new Date().toISOString(),
   platform: 'linux', arch: archArg, debArch: DEB_ARCH, debBuilt,
   installedSizeKiB: installedKb,
+  nativeExecutable: nativeExe ? relative(ROOT, nativeExe) : null,
   artifacts,
   appDirReady: existsSync(appDir),
   log,

@@ -221,10 +221,14 @@ Statuses: **NOT STARTED** · **IN DEVELOPMENT** · **IMPLEMENTED** · **TESTING*
 | Feature | Status | Evidence |
 | --- | --- | --- |
 | Desktop launcher (server bootstrap, app window, single instance) | VERIFIED | `launcher --no-window`, `--version`, attach-to-running, stale-lock takeover, clean SIGTERM shutdown all exercised on Linux |
+| Window-host ladder (Electron → Chromium app window → default browser, pinned modes) | VERIFIED | `desktop` suite (90 checks): resolution order, pinned/strict modes, spawn args, `--window`/`FRAGLINE_WINDOW` validation, payload coverage |
+| Electron application shell (native window, single instance, URL allow-list, standalone mode) | PREPARED | `desktop/electron/main.cjs` + `url-guard.cjs` committed; lifecycle and security wiring verified statically — no Electron runtime can be downloaded here, so it has never executed |
+| Desktop application bundle (`npm run package:desktop`) | PREPARED | both paths asserted by the `desktop` suite: builds a complete bundle against a runtime fixture, and reports `skipped` + reason (never `built`) without one |
+| Linux single-file executable (Node SEA) | VERIFIED | `dist/FRAGLINE-1.2.5-linux-x64` → `/usr/bin/fragline`, 103 MiB; executed here: unpacks the payload, serves `/api/version`, clean SIGTERM shutdown (`desktop` suite) |
 | Startup sequence (logo → loading → connect → account → menu) | IMPLEMENTED | `client/src/boot.js` — 7 weighted steps; never exercised in a browser |
 | Boot failure handling (retry, editable server address, timeout) | IMPLEMENTED | 12 s connect timeout mapped to error codes; DOM path untested at runtime |
 | Main menu / pause menu / settings | VERIFIED | `client-ui` suite (40 checks) plus `package` suite id wiring |
-| Linux `.deb` (package, `/usr/bin` shim, menu entry, 5 icon sizes, docs) | VERIFIED | built with `dpkg-deb`; extracted payload served the full game |
+| Linux `.deb` (package, native `/usr/bin/fragline`, menu entry, 5 icon sizes, docs) | VERIFIED | built with `dpkg-deb`; extracted payload served the full game |
 | Linux portable `.tar.gz` / `.zip` | VERIFIED | unpacked and launched from an independent directory |
 | AppImage | PREPARED | `dist/AppDir/` complete; `appimagetool` unavailable |
 | RPM / Flatpak | PREPARED | spec and manifest committed; `rpmbuild`/`flatpak-builder` unavailable |

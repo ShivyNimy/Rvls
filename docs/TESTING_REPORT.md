@@ -1,16 +1,16 @@
 # FRAGLINE — testing report
 
-Build under test: **1.1.0** · Date: 2026-12-12 · Environment: Debian 12
+Build under test: **1.2.5** · Date: 2026-12-13 · Environment: Debian 12
 x86_64, Node 22.22.3, no GPU, no browser, no JDK/Android SDK, no macOS or
-Windows toolchain.
+Windows toolchain, no reachable Electron runtime.
 
 ```
 npm test
 ──────── SUMMARY ────────
 PASS static · physics · maps · client-ui · platform · e2e · voting · private
 PASS friends · loadouts · progression · matchflow · bots · graphics2
-PASS exe · security · package
-ALL SUITES PASSED           17 suites · 792 checks · 0 failures · ~153 s
+PASS exe · desktop · security · package
+ALL SUITES PASSED           18 suites · 880 checks · 0 failures · ~155 s
 ```
 
 Every check runs against real code: the real `index.html` in jsdom, the real
@@ -35,9 +35,10 @@ exists. Nothing below is a mock of a system that does not exist.
 | `matchflow.mjs` | 19 | round end, rematch, leave, results |
 | `bots.mjs` | 34 | bot fill, behaviour, scoring |
 | `graphics2.mjs` | 202 | procedural surfaces (detail/determinism/tiling/ORM/normals), material library caching and quality ladder, baked vertex AO, sky + IBL degradation, shadow frustum fitting, per-map art data, character posing, effects lifetimes, bloom/ACES chain, all 7 weapon models, and static wiring of every new setting |
-| **`exe.mjs`** | 31 | single-file executable payload (contents, determinism, no player data), embedded entry script (built-ins only, traversal guard, hand-over), SEA builder wiring, and — when built — PE headers, injected blob identity and payload extraction of the Windows `.exe` |
+| **`exe.mjs`** | 28 | single-file executable payload (contents, determinism, no player data), embedded entry script (built-ins only, traversal guard, hand-over), SEA builder wiring, and — when built — PE headers, injected blob identity and payload extraction of the Windows `.exe` |
+| **`desktop.mjs`** | 90 | window-host ladder (Electron → Chromium app window → default browser, pinned modes, injected probes), window spawn args, the Electron shell's URL allow-list and lifecycle/security wiring, launcher `--window` wiring and help, payload coverage for the new files, the desktop bundle step (built against a runtime fixture *and* honestly skipped without one), and the native single-file executable executed end to end (unpack, `/api/version`, clean SIGTERM) |
 | `security.mjs` | 23 | auth, payload hardening (`null`/array/string), client cannot set currency, dev allowlist |
-| **`package.mjs`** | 155 | PWA manifest + icon dimensions, service worker, launcher wiring, all static routes, `.deb` metadata/contents, desktop entry, tarball, macOS bundle, Windows package, Android/iOS project config, no committed keystores |
+| **`package.mjs`** | 161 | PWA manifest + icon dimensions, service worker, launcher wiring, all static routes, `.deb` metadata/contents, desktop entry, tarball, macOS bundle, Windows package, Android/iOS project config, no committed keystores |
 
 ## Bugs found by the new suites (and fixed)
 
@@ -76,7 +77,8 @@ Performed by hand against built artifacts (transcripts summarised):
 | Lock pointing at a live non-launcher pid | cleared as stale, launch proceeds |
 | Lock pointing at a dead pid | cleared, launch proceeds |
 | `FRAGLINE.app/Contents/MacOS/FRAGLINE --version` | resolves its payload correctly (path logic proven, macOS-specific behaviour not) |
-| `npm run package` | 5/5 steps built, 5 artifacts, `dist/build-summary.json` written with 3 honest advisories |
+| Native single-file executable: `--selftest`, then `--no-window` + `/api/version`, then `SIGTERM` | payload complete, server answered `{"version":"1.2.5"}`, `received SIGTERM` / `server stopped`, exit 0 |
+| `npm run package` | 5/6 steps built, 7 artifacts, `dist/build-summary.json` written with 4 honest advisories (desktop bundle skipped: no Electron runtime here) |
 | Icons | rendered and visually inspected (targeting ring, ticks, “F”), including the circular and adaptive Android variants |
 
 ## What is NOT verified here
@@ -90,6 +92,11 @@ Being explicit, because the alternative is a false claim:
 * **No browser has ever loaded `client/src/main.js`.** It parses, its imports
   resolve, and its DOM ids exist, but its runtime behaviour after boot is
   unproven in this environment.
+* **The Electron application shell has never executed.** The runtime cannot be
+  downloaded here, so `desktop.mjs` verifies the shell statically (single
+  instance, sandbox, navigation/popup guards, URL allow-list, standalone
+  server bootstrap) and exercises the window-host ladder with injected probes —
+  but no BrowserWindow has ever opened. See `docs/KNOWN_LIMITATIONS.md`.
 * **Windows and macOS packages were never run on their platforms.** They are
   structurally correct and linted (CRLF endings, PowerShell markers, plist
   keys) but unexecuted.
@@ -105,7 +112,7 @@ Being explicit, because the alternative is a false claim:
 
 ```bash
 npm install
-npm test                 # 16 suites, spawns its own server on :3000
+npm test                 # 18 suites, spawns its own server on :3000
 npm run package          # then: node test/package.mjs verifies the artifacts
 node test/platform.mjs   # stands alone, no server needed
 ```

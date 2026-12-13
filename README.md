@@ -9,7 +9,7 @@ audio; no third-party game assets, no copied code.
 npm install
 npm start            # http://localhost:3000  (server + client)
 npm run package      # build every artifact this machine can produce -> dist/
-npm test             # 15 automated suites, 595 checks
+npm test             # 18 automated suites, 880 checks
 ```
 
 Requires Node 20+. The server hosts the client and the WebSocket match service
@@ -53,9 +53,11 @@ Details, including Steam Deck and Chromebook, are in
 - **Full settings** — sensitivity, ADS sensitivity, FOV, invert Y, crosshair
   colour/size/gap, HUD scale and toggles, quality presets, render scale, frame
   cap, fullscreen, four independent audio buses, rebindable keys.
-- **One app, many devices** — a native launcher (server bootstrap + chrome-free
-  app window), an installable PWA with offline app shell, and Capacitor shells
-  for Android/iOS that wrap the identical client.
+- **One app, many devices** — a desktop launcher that starts the server and
+  opens a real application window (Electron shell first, Chromium app window
+  otherwise, default browser as the last resort), a single-file native
+  executable for Linux, an installable PWA with offline app shell, and
+  Capacitor shells for Android/iOS that wrap the identical client.
 - **Universal input** — keyboard/mouse, controller and touch are merged in one
   manager with per-source state; the scheme is auto-detected and can be pinned.
   Touch controls are repositionable and resizable from an in-game editor.
@@ -77,23 +79,32 @@ authority table, message flow and extension guides.
 Every feature is tracked in [`docs/FEATURE_STATUS.md`](docs/FEATURE_STATUS.md)
 with one of NOT STARTED / IN DEVELOPMENT / IMPLEMENTED / TESTING / VERIFIED.
 
-Automated coverage is real: **15 suites / 595 checks** cover collision,
+Automated coverage is real: **18 suites / 880 checks** cover collision,
 raycasts, the animation state machine, map validation, DOM/UI wiring in jsdom,
 platform detection, graphics presets and dynamic resolution, merged input,
 touch layout persistence, auth, matchmaking, map voting, private matches,
 loadouts, progression rewards, a full match to its victory condition, bot
 navigation on every map, server-authority abuse (teleports, forged balances,
-malformed payloads, dev-tool access), and — end to end — the PWA manifest,
-icons, service worker, launcher wiring, Linux package contents, macOS bundle
-and Windows package.
+malformed payloads, dev-tool access), the desktop window-host ladder (Electron →
+Chromium app window → default browser), the Electron shell's URL allow-list and
+lifecycle wiring, the desktop bundle step, the native single-file executable
+executed end to end, and — end to end — the PWA manifest, icons, service
+worker, launcher wiring, Linux package contents, macOS bundle and Windows
+package.
 
 **Verified in this environment:** the Linux `.deb` and portable archives build
 *and run* — the packaged server serves the whole game, accepts logins and
 persists accounts. The launcher starts, stops cleanly, and attaches to an
-already-running instance. See [`docs/TESTING_REPORT.md`](docs/TESTING_REPORT.md).
+already-running instance. So does the native single-file executable
+(`dist/FRAGLINE-<v>-linux-x64`): it unpacks, serves the game as one system
+process and exits on SIGTERM. See
+[`docs/TESTING_REPORT.md`](docs/TESTING_REPORT.md).
 
-**Not verified:** on-screen feel, and execution on Windows, macOS, Android and
-iOS. No GPU or browser exists here, and those platforms' toolchains are absent,
+**Not verified:** on-screen feel, the Electron application shell (no Electron
+runtime can be downloaded in this build environment — the shell and its
+window-host ladder are covered by 90 static/behavioural checks instead), and
+execution on Windows, macOS, Android and iOS. No GPU or browser exists here,
+and those platforms' toolchains are absent,
 so camera comfort, animation polish and audio mix still need a real play
 session, and the non-Linux packages have never been executed. Those items are
 marked TESTING, not VERIFIED. Known gaps are listed in
