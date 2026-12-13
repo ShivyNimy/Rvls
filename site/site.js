@@ -20,7 +20,11 @@ const fmt = (bytes) => {
 };
 
 async function main() {
-  const versionEls = [document.getElementById('nav-version'), document.getElementById('footer-version')];
+  const versionEls = [
+    document.getElementById('nav-version'),
+    document.getElementById('updates-version'),
+    document.getElementById('footer-version'),
+  ];
   const list = document.getElementById('download-list');
   const hashBody = document.getElementById('hash-body');
   let data;

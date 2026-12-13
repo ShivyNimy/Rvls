@@ -18,6 +18,7 @@
   </a>
   <nav class="nav-links">
     <a href="#download">Download</a>
+    <a href="#updates">What’s new</a>
     <a href="#run">How to run</a>
     <a href="#features">Features</a>
     <a href="#faq">FAQ</a>
@@ -47,14 +48,27 @@
     </div>
     <figure class="hero-shot">
       <img src="img/firstperson-vk7.png" alt="First-person view of the VK-7 Carbine in FRAGLINE" width="1440" height="810">
-      <figcaption>Actual in-engine render: the VK-7 in hip pose, game lighting.</figcaption>
+      <figcaption>Actual in-engine render: the VK-7 in hip pose with matte sleeves and updated game lighting.</figcaption>
     </figure>
   </section>
 
   <section class="strip">
-    <img src="img/firstperson-night-preview.png" alt="All 14 weapons rendered in the dark-map light rig" loading="lazy">
-    <img src="img/sky-preview.png" alt="The sky of each of the three maps" loading="lazy">
-    <img src="img/weapons-preview.png" alt="14-weapon model sheet" loading="lazy">
+    <figure class="strip-card">
+      <img src="img/firstperson-preview.png" alt="All 14 weapons rendered in first-person hip pose" loading="lazy">
+      <figcaption>All 14 weapons in first-person hip pose</figcaption>
+    </figure>
+    <figure class="strip-card">
+      <img src="img/firstperson-night-preview.png" alt="All 14 weapons rendered in the dark-map light rig" loading="lazy">
+      <figcaption>All 14 weapons under dusk map lighting</figcaption>
+    </figure>
+    <figure class="strip-card">
+      <img src="img/weapons-preview.png" alt="14-weapon procedural model sheet" loading="lazy">
+      <figcaption>Full 14-weapon procedural geometry sheet</figcaption>
+    </figure>
+    <figure class="strip-card">
+      <img src="img/sky-preview.png" alt="The sky of each of the three maps" loading="lazy">
+      <figcaption>Equirectangular skies: Foundry, Dusk Yards, Spire</figcaption>
+    </figure>
   </section>
 
   <section id="download" class="section">
@@ -77,13 +91,62 @@
     </details>
   </section>
 
+  <section id="updates" class="section">
+    <h2>What’s new in <span id="updates-version">1.2.8</span> <span class="badge badge-new">latest release</span></h2>
+    <p class="section-lede">
+      The biggest gameplay, physics, visual, audio, and UI overhaul since launch — packaged into every download above.
+    </p>
+    <div class="cards">
+      <article class="card">
+        <h3>14-weapon procedural arsenal</h3>
+        <ul>
+          <li>Doubled the roster to 14 distinct weapons across Rifle, Burst, SMG, Shotgun, Sniper, Sidearm, and Melee classes.</li>
+          <li>Added 3-round burst firing (<code>Viper</code>), sniper scope vignette/reticle overlay (<code>Longbow</code> &amp; <code>Spectre</code>), and multi-pellet shotgun tracers.</li>
+          <li>Category filters in Arsenal &amp; Shop plus interactive 3D drag-to-orbit inspection.</li>
+        </ul>
+      </article>
+      <article class="card">
+        <h3>Movement &amp; arena physics</h3>
+        <ul>
+          <li>Smooth damped crouch with overhead headroom clearance so you never stand up inside low cover.</li>
+          <li>Automatic step-up over curbs and low ledges for both players and bots, plus ceiling &amp; underhang collision checks.</li>
+          <li>Coyote time, jump buffering, slide jump-out boost, and balanced Foundry FFA spawns.</li>
+        </ul>
+      </article>
+      <article class="card">
+        <h3>Visuals, audio &amp; live HUD</h3>
+        <ul>
+          <li>Boot-time WebGL shader pre-compilation eliminates first-shot stutter.</li>
+          <li>Matte fabric viewmodel sleeves, gloved dual-hand grips, zero-transmission scope lenses, and dynamic resolution DPR clamping.</li>
+          <li>Dynamic spread crosshair, live reload progress bar, <code>Tab</code> scoreboard overlay, per-weapon audio profiles, and synced 3rd-person crouch/shot animations.</li>
+        </ul>
+      </article>
+    </div>
+    <div class="weapon-chips" aria-label="All 14 weapons">
+      <span class="weapon-chip"><span>AR</span>VK-7 Carbine</span>
+      <span class="weapon-chip"><span>BURST</span>Viper-X Bullpup</span>
+      <span class="weapon-chip"><span>SMG</span>Wasp-9 SMG</span>
+      <span class="weapon-chip"><span>SMG</span>Striker-45 PDW</span>
+      <span class="weapon-chip"><span>SG</span>Mule-12 Pump</span>
+      <span class="weapon-chip"><span>LMG</span>Warden-240 LMG</span>
+      <span class="weapon-chip"><span>DMR</span>Kestrel DMR</span>
+      <span class="weapon-chip"><span>SR</span>Longbow .50</span>
+      <span class="weapon-chip"><span>SR</span>Spectre .338</span>
+      <span class="weapon-chip"><span>PISTOL</span>P9 Sidearm</span>
+      <span class="weapon-chip"><span>AUTO</span>Hornet M9</span>
+      <span class="weapon-chip"><span>REV</span>Atlas .44</span>
+      <span class="weapon-chip"><span>MELEE</span>Combat Knife</span>
+      <span class="weapon-chip"><span>MELEE</span>Talon Karambit</span>
+    </div>
+  </section>
+
   <section id="run" class="section">
     <h2>How to run it</h2>
     <div class="steps">
       <article class="step">
         <span class="step-n">1</span>
         <h3>Download the file</h3>
-        <p>Windows: <code>FRAGLINE-windows-x64.exe</code>, about 90 MB. Nothing else is needed — no Node.js, no installer, no extra folders.</p>
+        <p>Windows: <code>FRAGLINE-windows-x64.exe</code>, ~82 MB. Nothing else is needed — no Node.js, no installer, no extra folders.</p>
       </article>
       <article class="step">
         <span class="step-n">2</span>
@@ -123,8 +186,8 @@ FRAGLINE-windows-x64.exe --version</code></pre>
         <p>Foundry, Dusk Yards and Spire. Pick one and the match starts on it — the lobby only votes when you choose “Any map”.</p>
       </article>
       <article class="card">
-        <h3>14 procedural weapons</h3>
-        <p>VK-7, Viper, Wasp-9, Striker, Mule-12, Warden, Kestrel, Longbow, Spectre, P9, Hornet, Atlas, Knife and Talon — with 3-round burst, sniper scope, distinct audio and 3D Arsenal inspection.</p>
+        <h3>Native app window</h3>
+        <p>Launches as a clean Electron or Chromium app window with single-instance lock, pointer lock and fullscreen permissions — or browser fallback when needed.</p>
       </article>
       <article class="card">
         <h3>Fluid movement &amp; HUD</h3>

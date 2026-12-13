@@ -361,10 +361,8 @@ renderFirstPerson({ dim: false, file: 'firstperson-preview.png' });
 renderFirstPerson({ dim: true, file: 'firstperson-night-preview.png' });
 // a big close-up of one weapon, lit like the game, for reviewing the hands
 const solo = process.argv.indexOf('--solo');
-if (solo > 0 && process.argv[solo + 1]) {
-  const id = process.argv[solo + 1];
-  if (!WEAPONS[id]) { console.error(`unknown weapon ${id}`); process.exit(1); }
-  renderFirstPerson({ dim: true, only: id, cell: [1440, 810], cols: 1, file: `firstperson-${id}.png` });
-}
+const soloId = solo > 0 && process.argv[solo + 1] ? process.argv[solo + 1] : 'vk7';
+if (!WEAPONS[soloId]) { console.error(`unknown weapon ${soloId}`); process.exit(1); }
+renderFirstPerson({ dim: true, only: soloId, cell: [1440, 810], cols: 1, file: `firstperson-${soloId}.png` });
 renderMaterials();
 renderSkies();
